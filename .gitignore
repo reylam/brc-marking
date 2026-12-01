@@ -1,7 +1,9 @@
 node_modules
 dist
+.vercel
 .env
 .env.local
+.env.*.local
 *.log
 KREDENSIAL_RAHASIA.txt
 scripts/seed_data.json
