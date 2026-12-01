@@ -12,6 +12,7 @@ import {
   saveOnlineScore,
   savePortalSetting,
   saveTeamUpdate,
+  writeAuditLog,
   type PortalData,
 } from './lib/supabase';
 import type { ArenaResult, AuthSession, OnlineScore } from './types';
@@ -99,7 +100,35 @@ export default function App() {
     }
   };
 
-  const handleSaveOnlineScore = async (score: OnlineScore) => {
+  const logAudit = useCallback(
+    async (action: string, entity: string, entityId: string, details: string) => {
+      const actor =
+        session?.role === 'admin' || session?.role === 'judge'
+          ? { name: session.account.full_name, role: session.role }
+          : { name: 'Sistem', role: 'system' };
+      const saved = await writeAuditLog({
+        actor_name: actor.name,
+        actor_role: actor.role,
+        action,
+        entity,
+        entity_id: entityId,
+        details,
+      });
+      if (saved) {
+        setData((prev) => (prev ? { ...prev, auditLogs: [saved, ...prev.auditLogs].slice(0, 200) } : prev));
+      }
+    },
+    [session]
+  );
+
+  const handleSaveOnlineScore = async (score: OnlineScore, silent = false) => {
+    if (data?.settings.round_locked) {
+      notify('err', 'Babak penyisihan sudah dikunci panitia. Nilai tidak dapat diubah.');
+      throw new Error('Babak terkunci');
+    }
+    const prevScore = data?.onlineScores.find(
+      (s) => s.team_id === score.team_id && s.judge_id === score.judge_id
+    );
     try {
       const saved = await saveOnlineScore(score);
       setData((prev) => {
@@ -112,9 +141,57 @@ export default function App() {
         else next.push(saved);
         return { ...prev, onlineScores: next };
       });
-      notify('ok', `Nilai tim ${score.team_id} tersimpan (${Number(saved.total_score).toFixed(2)})`);
+      if (saved.status === 'submitted') {
+        const judge = data?.judges.find((j) => j.id === score.judge_id);
+        const wasSubmitted = (prevScore?.status || (prevScore ? 'submitted' : '')) === 'submitted';
+        const changed =
+          !wasSubmitted ||
+          Number(prevScore?.total_score) !== Number(saved.total_score) ||
+          prevScore?.compliance_status !== saved.compliance_status ||
+          prevScore?.feedback !== saved.feedback;
+        if (changed) {
+          void logAudit(
+            wasSubmitted ? 'EDIT_NILAI' : 'SUBMIT_NILAI',
+            'team',
+            score.team_id,
+            `${judge?.name || score.judge_id}: total ${Number(saved.total_score).toFixed(2)}` +
+              (wasSubmitted ? ` (sebelumnya ${Number(prevScore?.total_score).toFixed(2)})` : '') +
+              ` · ${saved.compliance_status}`
+          );
+        }
+      }
+      if (!silent) {
+        notify(
+          'ok',
+          saved.status === 'submitted'
+            ? `Nilai tim ${score.team_id} terkirim (${Number(saved.total_score).toFixed(2)})`
+            : `Draft nilai tim ${score.team_id} tersimpan`
+        );
+      }
     } catch (err) {
-      notify('err', err instanceof Error ? err.message : 'Gagal menyimpan nilai');
+      if (!silent) notify('err', err instanceof Error ? err.message : 'Gagal menyimpan nilai');
+      throw err;
+    }
+  };
+
+  const handleSetDisqualification = async (teamId: string, isDisq: boolean, reason: string) => {
+    try {
+      const updated = await saveTeamUpdate(teamId, {
+        is_disqualified: isDisq,
+        disqualified_reason: isDisq ? reason : '',
+      });
+      setData((prev) =>
+        prev ? { ...prev, teams: prev.teams.map((t) => (t.id === teamId ? updated : t)) } : prev
+      );
+      void logAudit(
+        isDisq ? 'DISKUALIFIKASI' : 'BATAL_DISKUALIFIKASI',
+        'team',
+        teamId,
+        isDisq ? `Alasan: ${reason}` : 'Status diskualifikasi dibatalkan'
+      );
+      notify('ok', isDisq ? `Tim ${teamId} didiskualifikasi` : `Diskualifikasi tim ${teamId} dibatalkan`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Gagal mengubah status diskualifikasi');
       throw err;
     }
   };
@@ -142,6 +219,12 @@ export default function App() {
       setData((prev) =>
         prev ? { ...prev, teams: prev.teams.map((t) => (t.id === teamId ? updated : t)) } : prev
       );
+      void logAudit(
+        'INPUT_NILAI_FINAL',
+        'team',
+        teamId,
+        finalScore === null ? 'Nilai final dihapus' : `Nilai final offline ${finalScore}`
+      );
       notify('ok', `Nilai Final tim ${teamId} tersimpan`);
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Gagal menyimpan nilai final');
@@ -167,7 +250,7 @@ export default function App() {
   };
 
   const handleToggleSetting = async (
-    key: 'results_published' | 'submission_open',
+    key: 'results_published' | 'submission_open' | 'round_locked',
     nextVal: boolean
   ) => {
     try {
@@ -175,16 +258,26 @@ export default function App() {
       setData((prev) =>
         prev ? { ...prev, settings: { ...prev.settings, [key]: nextVal } } : prev
       );
-      notify(
-        'ok',
-        key === 'results_published'
-          ? nextVal
-            ? 'Pengumuman hasil finalis kini terbuka untuk peserta'
-            : 'Pengumuman hasil disembunyikan dari peserta'
-          : nextVal
-          ? 'Submisi karya peserta dibuka'
-          : 'Submisi karya peserta dikunci'
-      );
+      const labels: Record<typeof key, [string, string, string]> = {
+        results_published: [
+          nextVal ? 'PUBLIKASI_HASIL' : 'SEMBUNYIKAN_HASIL',
+          'Pengumuman hasil finalis kini terbuka untuk peserta',
+          'Pengumuman hasil disembunyikan dari peserta',
+        ],
+        submission_open: [
+          nextVal ? 'BUKA_SUBMISI' : 'TUTUP_SUBMISI',
+          'Submisi karya peserta dibuka',
+          'Submisi karya peserta dikunci',
+        ],
+        round_locked: [
+          nextVal ? 'KUNCI_BABAK' : 'BUKA_KUNCI_BABAK',
+          'Babak penyisihan dikunci. Peringkat kini resmi.',
+          'Kunci babak penyisihan dibuka. Juri dapat mengedit nilai.',
+        ],
+      };
+      const [action, onText, offText] = labels[key];
+      void logAudit(action, 'setting', key, `${key} = ${nextVal}`);
+      notify('ok', nextVal ? onText : offText);
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Gagal mengubah pengaturan');
     }
@@ -220,6 +313,7 @@ export default function App() {
           : prev
       );
       notify('ok', `Tim ${teamId} dipindahkan ke ${groupName} (Hari ${assignedDay})`);
+      void logAudit('UBAH_GRUP', 'team', teamId, `Pindah ke ${groupName}, Hari ${assignedDay}`);
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Gagal mengubah grup alokasi');
     }
@@ -285,6 +379,8 @@ export default function App() {
         arenaResults={data.arenaResults}
         allocations={data.allocations}
         settings={data.settings}
+        auditLogs={data.auditLogs}
+        onSetDisqualification={handleSetDisqualification}
         onSaveFinalScore={handleSaveFinalScore}
         onSaveLinks={handleSaveLinks}
         onSaveArena={handleSaveArena}
@@ -303,6 +399,7 @@ export default function App() {
         onlineScores={data.onlineScores}
         arenaResults={data.arenaResults}
         allocations={data.allocations}
+        settings={data.settings}
         onSaveOnlineScore={handleSaveOnlineScore}
         onSaveArena={handleSaveArena}
         onLogout={handleLogout}

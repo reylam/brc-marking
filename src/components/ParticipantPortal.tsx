@@ -9,6 +9,7 @@ import {
   Video,
 } from 'lucide-react';
 import logoImg from '../assets/logo.jpg';
+import { computeCategoryRows } from '../lib/scoring';
 import type { ArenaResult, Category, OnlineScore, PortalSettings, Team } from '../types';
 
 interface ParticipantPortalProps {
@@ -34,46 +35,19 @@ export const ParticipantPortal: React.FC<ParticipantPortalProps> = ({
 
   const teamResultSummary = useMemo(() => {
     if (!isOnline) return null;
-    const byTeam = new Map<string, number[]>();
-    const disqTeams = new Set<string>();
-
-    for (const s of allCategoryScores) {
-      if (
-        s.compliance_status.toLowerCase().includes('diskualifikasi') ||
-        s.similarity_check.toLowerCase().includes('diskualifikasi')
-      ) {
-        disqTeams.add(s.team_id);
-      }
-      const list = byTeam.get(s.team_id) || [];
-      list.push(Number(s.total_score));
-      byTeam.set(s.team_id, list);
-    }
-
-    const ranking: { teamId: string; avg: number }[] = [];
-    for (const t of allCategoryTeams) {
-      const vals = byTeam.get(t.id);
-      if (vals && vals.length > 0 && !disqTeams.has(t.id)) {
-        const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-        ranking.push({ teamId: t.id, avg: Math.round(avg * 100) / 100 });
-      }
-    }
-    ranking.sort((a, b) => b.avg - a.avg);
-
-    const myScores = allCategoryScores.filter((s) => s.team_id === team.id);
-    const myIdx = ranking.findIndex((r) => r.teamId === team.id);
-    const myAvg = myIdx >= 0 ? ranking[myIdx].avg : null;
-    const myRank = myIdx >= 0 ? myIdx + 1 : null;
-    const feedbacks = myScores.map((s) => s.feedback).filter((f) => f && f.trim().length > 0);
-    const isDisq = disqTeams.has(team.id);
-
+    const rows = computeCategoryRows(category, allCategoryTeams, allCategoryScores);
+    const mine = rows.find((r) => r.team.id === team.id);
+    const feedbacks = (mine?.submitted || [])
+      .map((s) => s.feedback)
+      .filter((f) => f && f.trim().length > 0);
     return {
-      myAvg,
-      myRank,
-      isFinalist: myRank !== null && myRank <= category.finalist_quota,
-      isDisq,
+      myAvg: mine?.score ?? null,
+      myRank: mine?.rank ?? null,
+      isFinalist: Boolean(mine?.isFinalist),
+      isDisq: Boolean(team.is_disqualified),
       feedbacks,
     };
-  }, [isOnline, allCategoryTeams, allCategoryScores, team.id, category.finalist_quota]);
+  }, [isOnline, category, allCategoryTeams, allCategoryScores, team.id, team.is_disqualified]);
 
   return (
     <div className="min-h-screen bg-[#FAFAFA] text-neutral-900">
@@ -222,6 +196,9 @@ export const ParticipantPortal: React.FC<ParticipantPortalProps> = ({
                         ? 'Terima Kasih Telah Berpartisipasi (Belum Lolos Final)'
                         : 'Nilai Belum Tersedia'}
                     </p>
+                    {teamResultSummary.isDisq && team.disqualified_reason && (
+                      <p className="mt-1.5 text-xs text-red-800/90">Alasan: {team.disqualified_reason}</p>
+                    )}
                     {teamResultSummary.isFinalist && (
                       <p className="mt-1.5 text-xs text-emerald-800/90">
                         Silakan lakukan konfirmasi kehadiran Babak Final dan ikuti Technical Meeting Finalis

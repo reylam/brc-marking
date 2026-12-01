@@ -1,23 +1,48 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   Award,
   Check,
   Copy,
   Download,
+  ExternalLink,
   FileSpreadsheet,
+  History,
   KeyRound,
   LayoutGrid,
+  Lock,
   LogOut,
   Save,
   Search,
+  ShieldAlert,
   Swords,
+  Unlock,
   Users,
+  X,
 } from 'lucide-react';
 import logoImg from '../assets/logo.jpg';
-import { downloadCsv, GROUP_PANEL_DEFINITIONS } from '../lib/rubrics';
+import {
+  downloadCsv,
+  getRubric,
+  GROUP_PANEL_DEFINITIONS,
+  isComplianceFlagged,
+  JUDGE_UNIVERSAL_CODES,
+} from '../lib/rubrics';
+import {
+  assignRanks,
+  CALIBRATION_THRESHOLD,
+  computeCategoryRows,
+  keyCriterionOf,
+  onlySubmitted,
+  resolveStatus,
+  round2,
+  STATUS_STYLE,
+  type TeamStatus,
+} from '../lib/scoring';
 import type {
   ArenaResult,
+  AuditLog,
   Category,
   Judge,
   OnlineScore,
@@ -38,6 +63,8 @@ interface AdminPortalProps {
   arenaResults: ArenaResult[];
   allocations: TeamAllocation[];
   settings: PortalSettings;
+  auditLogs: AuditLog[];
+  onSetDisqualification: (teamId: string, isDisq: boolean, reason: string) => Promise<void>;
   onSaveFinalScore: (teamId: string, finalScore: number | null) => Promise<void>;
   onSaveLinks: (teamId: string, docUrl: string, videoUrl: string) => Promise<void>;
   onSaveArena: (result: ArenaResult) => Promise<void>;
@@ -48,11 +75,44 @@ interface AdminPortalProps {
     panelJudgeIds: string[],
     assignedDay: number
   ) => Promise<void>;
-  onToggleSetting: (key: 'results_published' | 'submission_open', nextVal: boolean) => Promise<void>;
+  onToggleSetting: (
+    key: 'results_published' | 'submission_open' | 'round_locked',
+    nextVal: boolean
+  ) => Promise<void>;
   onLogout: () => void;
 }
 
-type AdminSection = 'overview' | 'allocations' | 'rekap' | 'files' | 'arena' | 'accounts';
+type AdminSection =
+  | 'overview'
+  | 'allocations'
+  | 'rekap'
+  | 'kalibrasi'
+  | 'files'
+  | 'arena'
+  | 'accounts'
+  | 'audit';
+
+function formatWib(iso?: string | null): string {
+  if (!iso) return '-';
+  try {
+    return (
+      new Date(iso).toLocaleString('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      }) + ' WIB'
+    );
+  } catch {
+    return iso;
+  }
+}
+
+function judgeCodeFor(judge: { account_id: string | null; judge_code: string } | undefined): string {
+  if (!judge) return '-';
+  return (judge.account_id && JUDGE_UNIVERSAL_CODES[judge.account_id]) || judge.judge_code;
+}
 
 export const AdminPortal: React.FC<AdminPortalProps> = ({
   account,
@@ -64,6 +124,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   arenaResults,
   allocations,
   settings,
+  auditLogs,
+  onSetDisqualification,
   onSaveFinalScore,
   onSaveLinks,
   onSaveArena,
@@ -93,6 +155,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [teamLookup, setTeamLookup] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  const [detailTeamId, setDetailTeamId] = useState<string | null>(null);
+  const [disqReason, setDisqReason] = useState('');
+  const [savingDisq, setSavingDisq] = useState(false);
+  const [auditSearch, setAuditSearch] = useState('');
+  const [lockConfirm, setLockConfirm] = useState(false);
+
+  const submittedScores = useMemo(() => onlySubmitted(onlineScores), [onlineScores]);
+  const draftScoresCount = onlineScores.length - submittedScores.length;
+
   const onlineTeams = useMemo(
     () => teams.filter((t) => onlineCats.some((c) => c.id === t.category_id)),
     [teams, onlineCats]
@@ -104,7 +175,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const onlineJudges = useMemo(() => judges.filter((j) => j.round === 'online'), [judges]);
 
   const submittedOnlineCount = onlineTeams.filter((t) => t.doc_url && t.video_url).length;
-  const scoredOnlineTeamsCount = new Set(onlineScores.map((s) => s.team_id)).size;
+  const scoredOnlineTeamsCount = new Set(submittedScores.map((s) => s.team_id)).size;
+  const completeOnlineTeamsCount = useMemo(() => {
+    const cnt = new Map<string, number>();
+    for (const s of submittedScores) cnt.set(s.team_id, (cnt.get(s.team_id) || 0) + 1);
+    return [...cnt.values()].filter((n) => n >= 3).length;
+  }, [submittedScores]);
 
   // Map team_id -> allocation
   const teamAllocMap = useMemo(() => {
@@ -155,7 +231,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   // Per-judge statistics across their pool (for Z-Score normalization)
   const judgeStatsMap = useMemo(() => {
     const byJudge = new Map<string, number[]>();
-    for (const s of onlineScores) {
+    for (const s of submittedScores) {
       if (s.category_id === activeRekapCat?.id) {
         const arr = byJudge.get(s.judge_id) || [];
         arr.push(Number(s.total_score));
@@ -175,121 +251,144 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       });
     }
     return stats;
-  }, [onlineScores, activeRekapCat?.id]);
+  }, [submittedScores, activeRekapCat?.id]);
 
-  const leaderboardRows = useMemo(() => {
+  type RekapRow = {
+    team: Team;
+    perJudge: Record<string, number | null>;
+    perJudgeState: Record<string, 'draft' | 'submitted' | null>;
+    avg: number | null;
+    avgZ: number | null;
+    zScaled: number | null;
+    score: number | null;
+    keyAvg: number | null;
+    spread: number | null;
+    judgeCount: number;
+    draftCount: number;
+    complianceFlagged: boolean;
+    rank: number | null;
+    status: TeamStatus;
+    finalTotal: number | null;
+    finalRank: number | null;
+  };
+
+  const leaderboardRows = useMemo<RekapRow[]>(() => {
     if (!activeRekapCat) return [];
+    const keyCrit = keyCriterionOf(activeRekapCat.rubric_type);
     const catTeams = teams.filter((t) => t.category_id === activeRekapCat.id);
     const scoreIndex = new Map<string, OnlineScore>();
     const allCatRawVals: number[] = [];
     for (const s of onlineScores) {
-      if (s.category_id === activeRekapCat.id) {
-        scoreIndex.set(`${s.team_id}__${s.judge_id}`, s);
-        allCatRawVals.push(Number(s.total_score));
-      }
+      if (s.category_id !== activeRekapCat.id) continue;
+      scoreIndex.set(`${s.team_id}__${s.judge_id}`, s);
+      if ((s.status || 'submitted') === 'submitted') allCatRawVals.push(Number(s.total_score));
     }
     const catMean =
-      allCatRawVals.length > 0
-        ? allCatRawVals.reduce((a, b) => a + b, 0) / allCatRawVals.length
-        : 75;
+      allCatRawVals.length > 0 ? allCatRawVals.reduce((a, b) => a + b, 0) / allCatRawVals.length : 75;
     const catStd =
       allCatRawVals.length > 1
-        ? Math.sqrt(
-            allCatRawVals.reduce((a, v) => a + (v - catMean) ** 2, 0) / allCatRawVals.length
-          )
+        ? Math.sqrt(allCatRawVals.reduce((a, v) => a + (v - catMean) ** 2, 0) / allCatRawVals.length)
         : 10;
 
-    const rows = catTeams.map((team) => {
+    const rows: RekapRow[] = catTeams.map((team) => {
       const perJudge: Record<string, number | null> = {};
+      const perJudgeState: Record<string, 'draft' | 'submitted' | null> = {};
       const vals: number[] = [];
       const zVals: number[] = [];
-      let isDisq = false;
+      const keyVals: number[] = [];
+      let draftCount = 0;
+      let complianceFlagged = false;
       for (const j of activeRekapJudges) {
         const s = scoreIndex.get(`${team.id}__${j.id}`);
-        if (s) {
-          const v = Number(s.total_score);
-          perJudge[j.id] = v;
-          vals.push(v);
-          const js = judgeStatsMap.get(j.id);
-          if (js && js.std > 0) {
-            zVals.push((v - js.mean) / js.std);
-          } else {
-            zVals.push(0);
-          }
-          if (
-            s.compliance_status.toLowerCase().includes('diskualifikasi') ||
-            s.similarity_check.toLowerCase().includes('diskualifikasi')
-          ) {
-            isDisq = true;
-          }
-        } else {
+        if (!s) {
           perJudge[j.id] = null;
+          perJudgeState[j.id] = null;
+          continue;
         }
+        if (isComplianceFlagged(s.compliance_status)) complianceFlagged = true;
+        const st = s.status || 'submitted';
+        perJudgeState[j.id] = st;
+        perJudge[j.id] = Number(s.total_score);
+        if (st !== 'submitted') {
+          draftCount += 1;
+          continue;
+        }
+        const v = Number(s.total_score);
+        vals.push(v);
+        const kv = Number(s.criteria_scores?.[keyCrit]);
+        if (Number.isFinite(kv)) keyVals.push(kv);
+        const js = judgeStatsMap.get(j.id);
+        zVals.push(js && js.std > 0 ? (v - js.mean) / js.std : 0);
       }
-      const avg = vals.length > 0 ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100 : null;
-      const avgZ = zVals.length > 0 ? Math.round((zVals.reduce((a, b) => a + b, 0) / zVals.length) * 1000) / 1000 : null;
+      const avg = vals.length ? round2(vals.reduce((a, b) => a + b, 0) / vals.length) : null;
+      const avgZ = zVals.length
+        ? Math.round((zVals.reduce((a, b) => a + b, 0) / zVals.length) * 1000) / 1000
+        : null;
       const zScaled =
-        avgZ !== null
-          ? Math.round(Math.max(0, Math.min(100, catMean + avgZ * (catStd || 10))) * 100) / 100
-          : null;
-      const effectiveOnline = scoreMode === 'zscore' ? zScaled : avg;
-
-      const spread = vals.length >= 2 ? Math.round((Math.max(...vals) - Math.min(...vals)) * 100) / 100 : null;
+        avgZ !== null ? round2(Math.max(0, Math.min(100, catMean + avgZ * (catStd || 10)))) : null;
+      const score = scoreMode === 'zscore' ? zScaled : avg;
+      const keyAvg = keyVals.length ? round2(keyVals.reduce((a, b) => a + b, 0) / keyVals.length) : null;
+      const spread = vals.length >= 2 ? round2(Math.max(...vals) - Math.min(...vals)) : null;
       const finalTotal =
-        effectiveOnline !== null && team.final_offline_score !== null && team.final_offline_score !== undefined
-          ? Math.round((effectiveOnline * 0.4 + Number(team.final_offline_score) * 0.6) * 100) / 100
+        score !== null && team.final_offline_score !== null && team.final_offline_score !== undefined
+          ? round2(score * 0.4 + Number(team.final_offline_score) * 0.6)
           : null;
-
       return {
         team,
         perJudge,
+        perJudgeState,
         avg,
         avgZ,
         zScaled,
-        effectiveOnline,
+        score,
+        keyAvg,
         spread,
-        onlineRank: null as number | null,
-        statusLolos: 'Belum Dinilai' as 'LOLOS FINAL' | 'TIDAK LOLOS' | 'Belum Dinilai',
+        judgeCount: vals.length,
+        draftCount,
+        complianceFlagged,
+        rank: null,
+        status: 'Belum Dinilai',
         finalTotal,
-        finalRank: null as number | null,
-        isDisq,
+        finalRank: null,
       };
     });
 
-    const rankedOnline = rows
-      .filter((r) => r.effectiveOnline !== null && !r.isDisq)
-      .sort((a, b) => (b.effectiveOnline ?? 0) - (a.effectiveOnline ?? 0));
-    rankedOnline.forEach((r, idx) => {
-      r.onlineRank =
-        idx > 0 && r.effectiveOnline === rankedOnline[idx - 1].effectiveOnline
-          ? rankedOnline[idx - 1].onlineRank
-          : idx + 1;
-      r.statusLolos =
-        r.onlineRank !== null && r.onlineRank <= activeRekapCat.finalist_quota
-          ? 'LOLOS FINAL'
-          : 'TIDAK LOLOS';
-    });
+    assignRanks(rows.filter((r) => r.score !== null && !r.team.is_disqualified));
+    for (const r of rows) {
+      r.status = resolveStatus(
+        Boolean(r.team.is_disqualified),
+        r.judgeCount,
+        r.spread,
+        r.rank,
+        activeRekapCat.finalist_quota
+      );
+    }
 
     const rankedFinal = rows
-      .filter((r) => r.finalTotal !== null && !r.isDisq)
+      .filter((r) => r.finalTotal !== null && !r.team.is_disqualified)
       .sort((a, b) => (b.finalTotal ?? 0) - (a.finalTotal ?? 0));
     rankedFinal.forEach((r, idx) => {
       r.finalRank =
-        idx > 0 && r.finalTotal === rankedFinal[idx - 1].finalTotal
-          ? rankedFinal[idx - 1].finalRank
-          : idx + 1;
+        idx > 0 && r.finalTotal === rankedFinal[idx - 1].finalTotal ? rankedFinal[idx - 1].finalRank : idx + 1;
     });
 
-    return rows.sort(
-      (a, b) => (a.onlineRank ?? 9999) - (b.onlineRank ?? 9999) || a.team.sort_order - b.team.sort_order
-    );
+    return rows.sort((a, b) => {
+      const ad = a.team.is_disqualified ? 1 : 0;
+      const bd = b.team.is_disqualified ? 1 : 0;
+      if (ad !== bd) return ad - bd;
+      return (a.rank ?? 9999) - (b.rank ?? 9999) || a.team.sort_order - b.team.sort_order;
+    });
   }, [activeRekapCat, teams, onlineScores, activeRekapJudges, judgeStatsMap, scoreMode]);
 
   const filteredLeaderboard = useMemo(() => {
     const q = rekapSearch.trim().toLowerCase();
     return leaderboardRows.filter((r) => {
-      if (rekapFilter === 'top10' && r.statusLolos !== 'LOLOS FINAL') return false;
-      if (rekapFilter === 'calibrate' && (r.spread === null || r.spread <= 20)) return false;
+      if (rekapFilter === 'top10' && r.status !== 'Lolos Final') return false;
+      if (
+        rekapFilter === 'calibrate' &&
+        !((r.spread !== null && r.spread > CALIBRATION_THRESHOLD) || r.complianceFlagged)
+      )
+        return false;
       if (!q) return true;
       return (
         r.team.team_code.toLowerCase().includes(q) ||
@@ -299,6 +398,32 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     });
   }, [leaderboardRows, rekapSearch, rekapFilter]);
 
+  // Kalibrasi & Kepatuhan lintas kategori (nilai mentah, hanya submitted untuk selisih)
+  const reviewRows = useMemo(() => {
+    const out: {
+      cat: Category;
+      row: ReturnType<typeof computeCategoryRows>[number];
+      reasons: string[];
+    }[] = [];
+    for (const cat of onlineCats) {
+      for (const row of computeCategoryRows(cat, teams, onlineScores)) {
+        const reasons: string[] = [];
+        if (row.spread !== null && row.spread > CALIBRATION_THRESHOLD) {
+          reasons.push(`Selisih ${row.spread.toFixed(1)} poin`);
+        }
+        const flagged = row.allScores.filter((s) => isComplianceFlagged(s.compliance_status));
+        for (const s of flagged) {
+          const j = judges.find((x) => x.id === s.judge_id);
+          reasons.push(`${judgeCodeFor(j)}: ${s.compliance_status}`);
+        }
+        if (reasons.length > 0) out.push({ cat, row, reasons });
+      }
+    }
+    return out;
+  }, [onlineCats, teams, onlineScores, judges]);
+
+  const reviewOpenCount = reviewRows.filter((r) => !r.row.team.is_disqualified).length;
+
   const exportRekap = () => {
     if (!activeRekapCat) return;
     const headers = [
@@ -307,28 +432,36 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       'Kode Tim',
       'Nama Tim',
       'Instansi',
-      ...activeRekapJudges.map((j) => `${j.judge_code} (${j.name})`),
+      ...activeRekapJudges.map((j) => `${judgeCodeFor(j)} (${j.name})`),
+      'Jml Juri (Submit)',
       'Rata-Rata Mentah',
       'Avg Z-Score',
       'Skor Z-Normalized',
       'Selisih Max-Min',
       'Status',
+      'Flag Kepatuhan',
+      'Alasan Diskualifikasi',
       'Nilai Final Offline',
       'Skor Akhir (40%+60%)',
       'Rank Final',
     ];
     const rows = filteredLeaderboard.map((r) => [
-      r.onlineRank ?? '-',
+      r.rank ?? '-',
       r.team.group_name || '-',
       r.team.team_code,
       r.team.team_name,
       r.team.institution,
-      ...activeRekapJudges.map((j) => r.perJudge[j.id] ?? ''),
+      ...activeRekapJudges.map((j) =>
+        r.perJudgeState[j.id] === 'submitted' ? r.perJudge[j.id] ?? '' : ''
+      ),
+      r.judgeCount,
       r.avg ?? '',
       r.avgZ ?? '',
       r.zScaled ?? '',
       r.spread ?? '',
-      r.isDisq ? 'DISKUALIFIKASI' : r.statusLolos,
+      r.status,
+      r.complianceFlagged ? 'Ya' : '',
+      r.team.disqualified_reason || '',
       r.team.final_offline_score ?? '',
       r.finalTotal ?? '',
       r.finalRank ?? '',
@@ -336,14 +469,74 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     downloadCsv(`Rekap_${activeRekapCat.short_name}_${scoreMode}_BRC2026.csv`, headers, rows);
   };
 
-  const navItems: { id: AdminSection; label: string; icon: React.ReactNode }[] = [
+  const navItems: { id: AdminSection; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'overview', label: 'Ringkasan', icon: <LayoutGrid className="h-4 w-4" /> },
     { id: 'allocations', label: 'Alokasi Juri (3 Hari)', icon: <Users className="h-4 w-4" /> },
     { id: 'rekap', label: 'Rekap & Peringkat', icon: <Award className="h-4 w-4" /> },
+    {
+      id: 'kalibrasi',
+      label: 'Kalibrasi & Kepatuhan',
+      icon: <ShieldAlert className="h-4 w-4" />,
+      badge: reviewOpenCount,
+    },
     { id: 'files', label: 'Tim & Berkas', icon: <FileSpreadsheet className="h-4 w-4" /> },
     { id: 'arena', label: 'Arena Luring', icon: <Swords className="h-4 w-4" /> },
     { id: 'accounts', label: 'Akun & Kredensial', icon: <KeyRound className="h-4 w-4" /> },
+    { id: 'audit', label: 'Audit Log', icon: <History className="h-4 w-4" /> },
   ];
+
+  // Detail Tim Modal data
+  const detailTeam = detailTeamId ? teams.find((t) => t.id === detailTeamId) || null : null;
+  const detailCat = detailTeam ? categories.find((c) => c.id === detailTeam.category_id) : undefined;
+  const detailRubric = detailCat ? getRubric(detailCat.rubric_type) : [];
+  const detailPanel = detailTeam
+    ? allocations
+        .filter((a) => a.team_id === detailTeam.id)
+        .map((a) => judges.find((j) => j.id === a.judge_id))
+        .filter((j): j is Judge => Boolean(j))
+    : [];
+  const detailScores = detailTeam ? onlineScores.filter((s) => s.team_id === detailTeam.id) : [];
+  const detailPanelAll = [
+    ...detailPanel,
+    ...detailScores
+      .filter((s) => !detailPanel.some((j) => j.id === s.judge_id))
+      .map((s) => judges.find((j) => j.id === s.judge_id))
+      .filter((j): j is Judge => Boolean(j)),
+  ];
+  const detailLogs = detailTeam
+    ? auditLogs.filter((l) => l.entity_id === detailTeam.id).slice(0, 20)
+    : [];
+  const detailCatRow =
+    detailTeam && detailCat
+      ? computeCategoryRows(detailCat, teams, onlineScores).find((r) => r.team.id === detailTeam.id)
+      : undefined;
+
+  const openDetail = (teamId: string) => {
+    setDetailTeamId(teamId);
+    setDisqReason('');
+  };
+
+  const submitDisqualification = async (isDisq: boolean) => {
+    if (!detailTeam) return;
+    if (isDisq && disqReason.trim().length < 5) return;
+    setSavingDisq(true);
+    try {
+      await onSetDisqualification(detailTeam.id, isDisq, isDisq ? disqReason.trim() : '');
+      setDisqReason('');
+    } finally {
+      setSavingDisq(false);
+    }
+  };
+
+  const filteredAudit = useMemo(() => {
+    const q = auditSearch.trim().toLowerCase();
+    if (!q) return auditLogs;
+    return auditLogs.filter((l) =>
+      [l.actor_name, l.action, l.entity, l.entity_id, l.details].some((v) =>
+        (v || '').toLowerCase().includes(q)
+      )
+    );
+  }, [auditLogs, auditSearch]);
 
   const copyText = (id: string, text: string) => {
     navigator.clipboard?.writeText(text);
@@ -414,7 +607,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   }`}
                 >
                   {item.icon}
-                  <span>{item.label}</span>
+                  <span className="flex-1 text-left">{item.label}</span>
+                  {item.badge ? (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                        active ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  ) : null}
                 </button>
               );
             })}
@@ -485,13 +687,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
                 <div className="rounded-xl border border-neutral-200 bg-white p-4">
                   <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-400">
-                    Tim Online Dinilai
+                    Tim Online Dinilai Lengkap
                   </p>
                   <p className="mt-2 font-mono text-2xl font-semibold text-[#0B1F33] tabular-nums">
-                    {scoredOnlineTeamsCount}
+                    {completeOnlineTeamsCount}
                     <span className="text-sm font-normal text-neutral-400"> / {onlineTeams.length}</span>
                   </p>
-                  <p className="mt-0.5 text-xs text-neutral-500">Kuota 15 finalis / kategori</p>
+                  <p className="mt-0.5 text-xs text-neutral-500">
+                    Lengkap 3 juri · {scoredOnlineTeamsCount} sudah ada nilai
+                    {draftScoresCount > 0 ? ` · ${draftScoresCount} draft` : ''}
+                  </p>
                 </div>
 
                 <div className="rounded-xl border border-neutral-200 bg-white p-4">
@@ -502,6 +707,67 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     {arenaTeams.length}
                   </p>
                   <p className="mt-0.5 text-xs text-neutral-500">Sumo, Soccer, Line Follower</p>
+                </div>
+              </div>
+
+              <div
+                className={`flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between ${
+                  settings.round_locked ? 'border-[#0B1F33] bg-[#0B1F33]/[0.03]' : 'border-neutral-200 bg-white'
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  <div
+                    className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                      settings.round_locked ? 'bg-[#0B1F33] text-white' : 'bg-neutral-100 text-neutral-500'
+                    }`}
+                  >
+                    {settings.round_locked ? <Lock className="h-4 w-4" /> : <Unlock className="h-4 w-4" />}
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-neutral-900">
+                      Kunci Babak Penyisihan {settings.round_locked ? '(Terkunci)' : '(Terbuka)'}
+                    </p>
+                    <p className="text-xs text-neutral-500">
+                      {settings.round_locked
+                        ? 'Juri tidak bisa mengubah nilai. Peringkat dan 15 finalis per kategori menjadi resmi.'
+                        : `Juri masih bisa mengisi dan mengedit nilai. ${completeOnlineTeamsCount}/${onlineTeams.length} tim sudah lengkap 3 juri, ${reviewOpenCount} perlu ditinjau.`}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {lockConfirm && !settings.round_locked ? (
+                    <>
+                      <span className="text-[11px] text-neutral-500">Yakin kunci?</span>
+                      <button
+                        onClick={() => setLockConfirm(false)}
+                        className="rounded-full border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-600"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        onClick={async () => {
+                          setLockConfirm(false);
+                          await onToggleSetting('round_locked', true);
+                        }}
+                        className="rounded-full bg-[#0B1F33] px-4 py-1.5 text-xs font-medium text-white"
+                      >
+                        Ya, Kunci
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      onClick={() =>
+                        settings.round_locked ? onToggleSetting('round_locked', false) : setLockConfirm(true)
+                      }
+                      className={`rounded-full px-4 py-1.5 text-xs font-medium transition ${
+                        settings.round_locked
+                          ? 'border border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-50'
+                          : 'bg-[#0B1F33] text-white hover:bg-[#14304d]'
+                      }`}
+                    >
+                      {settings.round_locked ? 'Buka Kunci' : 'Kunci Babak'}
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -554,17 +820,23 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         const cat = categories.find((c) => c.id === j.category_id);
                         const allocated = allocations.filter((a) => a.judge_id === j.id).length;
                         const total = allocated > 0 ? allocated : teams.filter((t) => t.category_id === j.category_id).length;
-                        const done = onlineScores.filter((s) => s.judge_id === j.id).length;
+                        const done = submittedScores.filter((s) => s.judge_id === j.id).length;
+                        const drafts = onlineScores.filter(
+                          (s) => s.judge_id === j.id && (s.status || 'submitted') === 'draft'
+                        ).length;
                         const pct = total ? Math.min(100, Math.round((done / total) * 100)) : 0;
                         return (
                           <tr key={j.id} className="hover:bg-neutral-50/70">
                             <td className="px-5 py-2.5 font-medium text-neutral-700">
                               {cat?.short_name}
                             </td>
-                            <td className="px-4 py-2.5 text-neutral-500">{j.judge_code}</td>
+                            <td className="px-4 py-2.5 text-neutral-500 font-mono">{judgeCodeFor(j)}</td>
                             <td className="px-4 py-2.5 font-medium text-neutral-900">{j.name}</td>
                             <td className="px-4 py-2.5 text-right font-mono tabular-nums text-neutral-700">
                               {done} / {total} tim
+                              {drafts > 0 && (
+                                <span className="ml-1.5 text-[10px] text-amber-700">+{drafts} draft</span>
+                              )}
                             </td>
                             <td className="px-5 py-2.5 w-48">
                               <div className="flex items-center gap-2">
@@ -822,7 +1094,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     Rekapitulasi &amp; Peringkat Penjurian
                   </h1>
                   <p className="mt-0.5 text-xs text-neutral-500">
-                    Akumulasi 40% Babak Penyisihan Online + 60% Babak Final Offline.
+                    Hanya nilai berstatus Terkirim yang dihitung. Tie-breaker: rata-rata, lalu kriteria bobot terbesar, lalu selisih terkecil. Klik nama tim untuk detail.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -886,7 +1158,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     [
                       ['all', 'Semua'],
                       ['top10', 'Top 15 Finalis'],
-                      ['calibrate', 'Selisih > 20'],
+                      ['calibrate', 'Perlu Tinjauan'],
                     ] as const
                   ).map(([k, lbl]) => (
                     <button
@@ -912,12 +1184,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       <th className="px-3 py-3">Tim</th>
                       {activeRekapJudges.map((j) => (
                         <th key={j.id} className="px-3 py-3 text-center">
-                          {j.judge_code}
+                          {judgeCodeFor(j)}
                           <div className="text-[10px] font-normal normal-case text-neutral-400">
                             {j.name.split(',')[0]}
                           </div>
                         </th>
                       ))}
+                      <th className="px-3 py-3 text-center">Juri</th>
                       <th className="px-3 py-3 text-center">
                         {scoreMode === 'zscore' ? 'Skor Z-Norm' : 'Rata-Rata'}
                       </th>
@@ -934,34 +1207,66 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         (r.team.final_offline_score !== null && r.team.final_offline_score !== undefined
                           ? String(r.team.final_offline_score)
                           : '');
+                      const isFinalistRow = r.status === 'Lolos Final';
                       return (
-                        <tr key={r.team.id} className="hover:bg-neutral-50/70">
+                        <tr
+                          key={r.team.id}
+                          className={`hover:bg-neutral-50/70 ${r.team.is_disqualified ? 'opacity-70' : ''}`}
+                        >
                           <td className="px-3 py-2.5 text-center font-mono font-semibold text-neutral-800">
-                            {r.onlineRank ?? '-'}
+                            {r.rank ?? '-'}
                           </td>
                           <td className="px-3 py-2.5">
-                            <div className="flex items-center gap-2">
-                              <span className="font-mono text-[11px] text-neutral-500">
-                                {r.team.team_code}
-                              </span>
-                              <span className="font-medium text-neutral-900">
-                                {r.team.team_name}
-                              </span>
-                            </div>
-                            <p className="text-[11px] text-neutral-400">{r.team.institution}</p>
-                          </td>
-                          {activeRekapJudges.map((j) => (
-                            <td
-                              key={j.id}
-                              className="px-3 py-2.5 text-center font-mono tabular-nums text-neutral-600"
+                            <button
+                              type="button"
+                              onClick={() => openDetail(r.team.id)}
+                              className="group text-left"
                             >
-                              {r.perJudge[j.id] !== null ? r.perJudge[j.id]!.toFixed(2) : '-'}
-                            </td>
-                          ))}
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono text-[11px] text-neutral-500">
+                                  {r.team.team_code}
+                                </span>
+                                <span className="font-medium text-neutral-900 group-hover:text-[#0B1F33] group-hover:underline">
+                                  {r.team.team_name}
+                                </span>
+                                {r.complianceFlagged && (
+                                  <span
+                                    title="Ada juri yang menandai status kepatuhan tidak sesuai"
+                                    className="inline-flex items-center gap-0.5 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800"
+                                  >
+                                    <AlertTriangle className="h-3 w-3" />
+                                    Kepatuhan
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-neutral-400">{r.team.institution}</p>
+                            </button>
+                          </td>
+                          {activeRekapJudges.map((j) => {
+                            const st = r.perJudgeState[j.id];
+                            const v = r.perJudge[j.id];
+                            return (
+                              <td
+                                key={j.id}
+                                className="px-3 py-2.5 text-center font-mono tabular-nums text-neutral-600"
+                              >
+                                {st === 'submitted' && v !== null ? (
+                                  v.toFixed(2)
+                                ) : st === 'draft' ? (
+                                  <span className="text-[10px] font-sans text-amber-700">draft</span>
+                                ) : (
+                                  <span className="text-neutral-300">-</span>
+                                )}
+                              </td>
+                            );
+                          })}
+                          <td className="px-3 py-2.5 text-center font-mono text-neutral-500">
+                            {r.judgeCount}/3
+                          </td>
                           <td className="px-3 py-2.5 text-center font-mono font-semibold tabular-nums text-[#0B1F33]">
-                            {r.effectiveOnline !== null ? (
+                            {r.score !== null ? (
                               <div>
-                                <span>{r.effectiveOnline.toFixed(2)}</span>
+                                <span>{r.score.toFixed(2)}</span>
                                 {scoreMode === 'zscore' && r.avgZ !== null && (
                                   <div className="text-[10px] font-normal text-neutral-400">
                                     z={r.avgZ >= 0 ? `+${r.avgZ.toFixed(2)}` : r.avgZ.toFixed(2)}
@@ -976,12 +1281,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             {r.spread !== null ? (
                               <span
                                 className={
-                                  r.spread > 20
+                                  r.spread > CALIBRATION_THRESHOLD
                                     ? 'inline-flex items-center gap-1 font-semibold text-red-700'
                                     : 'text-neutral-500'
                                 }
                               >
-                                {r.spread > 20 && <AlertCircle className="h-3 w-3" />}
+                                {r.spread > CALIBRATION_THRESHOLD && <AlertCircle className="h-3 w-3" />}
                                 {r.spread.toFixed(1)}
                               </span>
                             ) : (
@@ -989,19 +1294,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             )}
                           </td>
                           <td className="px-3 py-2.5 text-center">
-                            {r.isDisq ? (
-                              <span className="rounded bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700">
-                                Diskualifikasi
-                              </span>
-                            ) : r.statusLolos === 'LOLOS FINAL' ? (
-                              <span className="rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                                Lolos Final
-                              </span>
-                            ) : r.statusLolos === 'TIDAK LOLOS' ? (
-                              <span className="text-[11px] text-neutral-400">Tidak Lolos</span>
-                            ) : (
-                              <span className="text-[11px] text-neutral-400">Belum Dinilai</span>
-                            )}
+                            <span
+                              className={`inline-block whitespace-nowrap rounded px-2 py-0.5 text-[11px] font-medium ${STATUS_STYLE[r.status]}`}
+                            >
+                              {r.status === 'Sebagian' ? `Sebagian (${r.judgeCount}/3)` : r.status}
+                            </span>
                           </td>
                           <td className="px-3 py-2.5 text-center">
                             <input
@@ -1010,6 +1307,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               max={100}
                               step={0.01}
                               value={draftVal}
+                              disabled={!isFinalistRow && draftVal === ''}
+                              title={isFinalistRow ? 'Nilai final offline' : 'Hanya untuk finalis'}
                               placeholder="-"
                               onChange={(e) =>
                                 setFinalDrafts((prev) => ({ ...prev, [r.team.id]: e.target.value }))
@@ -1023,7 +1322,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                   onSaveFinalScore(r.team.id, parsed);
                                 }
                               }}
-                              className="w-16 rounded border border-neutral-300 px-1.5 py-1 text-center font-mono text-xs focus:border-[#0B1F33] focus:outline-none"
+                              className="w-16 rounded border border-neutral-300 px-1.5 py-1 text-center font-mono text-xs focus:border-[#0B1F33] focus:outline-none disabled:border-neutral-100 disabled:bg-neutral-50"
                             />
                           </td>
                           <td className="px-3 py-2.5 text-center font-mono font-semibold tabular-nums text-neutral-900">
@@ -1253,10 +1552,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             : `${cat?.short_name} (${j.round})`;
                         })
                         .join(', ');
-                      const msg = `Akses Portal Penjurian BRC 2026\nNama: ${acc.full_name}\nRole: ${acc.role === 'admin' ? 'Panitia' : 'Dewan Juri'}\nUsername: ${acc.username}\nPIN: ${acc.access_pin}`;
+                      const jCode = JUDGE_UNIVERSAL_CODES[acc.id];
+                      const msg = `Akses Portal Penjurian BRC 2026\nNama: ${acc.full_name}\nRole: ${acc.role === 'admin' ? 'Panitia' : `Dewan Juri${jCode ? ` (${jCode})` : ''}`}\nUsername: ${acc.username}\nPassword: ${acc.access_pin}\nBatas akhir penjurian: 4 Des 2026 pukul 17.00 WIB`;
                       return (
                         <tr key={acc.id} className="hover:bg-neutral-50/70">
-                          <td className="px-4 py-2.5 capitalize text-neutral-500">{acc.role}</td>
+                          <td className="px-4 py-2.5 text-neutral-500">
+                            <span className="capitalize">{acc.role}</span>
+                            {JUDGE_UNIVERSAL_CODES[acc.id] && (
+                              <span className="ml-1.5 rounded bg-[#0B1F33]/5 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#0B1F33]">
+                                {JUDGE_UNIVERSAL_CODES[acc.id]}
+                              </span>
+                            )}
+                          </td>
                           <td className="px-4 py-2.5">
                             <div className="font-medium text-neutral-900">{acc.full_name}</div>
                             {acc.phone && (
@@ -1354,8 +1661,445 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               </div>
             </>
           )}
+          {section === 'kalibrasi' && (
+            <>
+              <div>
+                <h1 className="text-xl font-semibold tracking-tight text-neutral-900">
+                  Kalibrasi &amp; Kepatuhan
+                </h1>
+                <p className="mt-0.5 text-xs text-neutral-500">
+                  Tim dengan selisih nilai antar juri lebih dari {CALIBRATION_THRESHOLD} poin, atau ditandai juri
+                  tidak sesuai ketentuan. Penandaan juri tidak otomatis mendiskualifikasi; keputusan ada di panitia.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="rounded-xl border border-neutral-200 bg-white p-4">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-400">Perlu Kalibrasi</p>
+                  <p className="mt-2 font-mono text-2xl font-semibold text-red-700 tabular-nums">
+                    {reviewRows.filter((r) => r.row.spread !== null && r.row.spread > CALIBRATION_THRESHOLD).length}
+                  </p>
+                  <p className="mt-0.5 text-xs text-neutral-500">Selisih max-min &gt; {CALIBRATION_THRESHOLD}</p>
+                </div>
+                <div className="rounded-xl border border-neutral-200 bg-white p-4">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-400">Flag Kepatuhan</p>
+                  <p className="mt-2 font-mono text-2xl font-semibold text-amber-700 tabular-nums">
+                    {reviewRows.filter((r) => r.row.complianceFlagged).length}
+                  </p>
+                  <p className="mt-0.5 text-xs text-neutral-500">Status kepatuhan bukan "Sesuai"</p>
+                </div>
+                <div className="rounded-xl border border-neutral-200 bg-white p-4">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-400">Diskualifikasi</p>
+                  <p className="mt-2 font-mono text-2xl font-semibold text-neutral-900 tabular-nums">
+                    {onlineTeams.filter((t) => t.is_disqualified).length}
+                  </p>
+                  <p className="mt-0.5 text-xs text-neutral-500">Diputuskan panitia</p>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto rounded-xl border border-neutral-200 bg-white">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-neutral-200 bg-neutral-50 text-[11px] font-medium uppercase tracking-wider text-neutral-500">
+                      <th className="px-4 py-3">Kategori</th>
+                      <th className="px-3 py-3">Tim</th>
+                      <th className="px-3 py-3 text-center">Juri</th>
+                      <th className="px-3 py-3 text-center">Rata-Rata</th>
+                      <th className="px-3 py-3">Temuan</th>
+                      <th className="px-3 py-3 text-center">Status</th>
+                      <th className="px-4 py-3 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-100">
+                    {reviewRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-6 py-10 text-center text-xs text-neutral-400">
+                          Belum ada tim yang perlu ditinjau.
+                        </td>
+                      </tr>
+                    ) : (
+                      reviewRows.map(({ cat, row, reasons }) => (
+                        <tr key={row.team.id} className="hover:bg-neutral-50/70">
+                          <td className="px-4 py-2.5 font-medium text-neutral-700">{cat.short_name}</td>
+                          <td className="px-3 py-2.5">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-[11px] text-neutral-500">{row.team.team_code}</span>
+                              <span className="font-medium text-neutral-900">{row.team.team_name}</span>
+                            </div>
+                            <p className="text-[11px] text-neutral-400">{row.team.group_name || '-'}</p>
+                          </td>
+                          <td className="px-3 py-2.5 text-center font-mono text-neutral-500">{row.judgeCount}/3</td>
+                          <td className="px-3 py-2.5 text-center font-mono font-semibold text-[#0B1F33]">
+                            {row.score !== null ? row.score.toFixed(2) : '-'}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <div className="flex flex-wrap gap-1">
+                              {reasons.map((rs, i) => (
+                                <span
+                                  key={i}
+                                  className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                    rs.startsWith('Selisih') ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-800'
+                                  }`}
+                                >
+                                  {rs}
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 text-center">
+                            <span
+                              className={`inline-block whitespace-nowrap rounded px-2 py-0.5 text-[11px] font-medium ${STATUS_STYLE[row.status]}`}
+                            >
+                              {row.status}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            <button
+                              onClick={() => openDetail(row.team.id)}
+                              className="rounded-md bg-[#0B1F33] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#14304d]"
+                            >
+                              Tinjau
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+
+          {section === 'audit' && (
+            <>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                <div>
+                  <h1 className="text-xl font-semibold tracking-tight text-neutral-900">Audit Log</h1>
+                  <p className="mt-0.5 text-xs text-neutral-500">
+                    Jejak setiap submit/edit nilai juri, kunci babak, publikasi, diskualifikasi, dan perubahan grup.
+                    Menampilkan 100 entri terbaru.
+                  </p>
+                </div>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-neutral-400" />
+                  <input
+                    type="text"
+                    value={auditSearch}
+                    onChange={(e) => setAuditSearch(e.target.value)}
+                    placeholder="Cari aktor, aksi, tim..."
+                    className="rounded-md border border-neutral-200 bg-white py-1.5 pl-8 pr-3 text-xs focus:border-[#0B1F33] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="overflow-x-auto rounded-xl border border-neutral-200 bg-white">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-neutral-200 bg-neutral-50 text-[11px] font-medium uppercase tracking-wider text-neutral-500">
+                      <th className="px-4 py-3">Waktu</th>
+                      <th className="px-3 py-3">Aktor</th>
+                      <th className="px-3 py-3">Aksi</th>
+                      <th className="px-3 py-3">Objek</th>
+                      <th className="px-4 py-3">Detail</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-100">
+                    {filteredAudit.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="px-6 py-10 text-center text-xs text-neutral-400">
+                          Belum ada aktivitas tercatat.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredAudit.map((l, i) => (
+                        <tr key={l.id || i} className="hover:bg-neutral-50/70 align-top">
+                          <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[11px] text-neutral-500">
+                            {formatWib(l.created_at)}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <div className="font-medium text-neutral-900">{l.actor_name}</div>
+                            <div className="text-[10px] uppercase tracking-wider text-neutral-400">{l.actor_role}</div>
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <span className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-neutral-700">
+                              {l.action}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5 font-mono text-[11px] text-neutral-600">
+                            {l.entity}
+                            {l.entity_id ? (
+                              teams.some((t) => t.id === l.entity_id) ? (
+                                <button
+                                  onClick={() => openDetail(l.entity_id)}
+                                  className="ml-1 text-[#0B1F33] hover:underline"
+                                >
+                                  {l.entity_id}
+                                </button>
+                              ) : (
+                                <span className="ml-1">{l.entity_id}</span>
+                              )
+                            ) : null}
+                          </td>
+                          <td className="px-4 py-2.5 text-neutral-600">{l.details}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
         </div>
       </main>
+
+      {/* DETAIL TIM MODAL */}
+      {detailTeam && detailCat && (
+        <div
+          onClick={() => setDetailTeamId(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950/50 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-neutral-200 bg-white shadow-2xl"
+          >
+            <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-neutral-100 bg-white px-6 py-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded bg-[#0B1F33] px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
+                    {detailTeam.team_code}
+                  </span>
+                  <span className="rounded bg-neutral-100 px-2 py-0.5 font-mono text-[11px] text-neutral-600">
+                    {detailCat.short_name} · {detailTeam.group_name || '-'}
+                  </span>
+                  {detailCatRow && (
+                    <span
+                      className={`rounded px-2 py-0.5 text-[11px] font-medium ${STATUS_STYLE[detailCatRow.status]}`}
+                    >
+                      {detailCatRow.status}
+                      {detailCatRow.rank ? ` · #${detailCatRow.rank}` : ''}
+                    </span>
+                  )}
+                </div>
+                <h2 className="mt-1.5 text-lg font-semibold text-neutral-900">{detailTeam.team_name}</h2>
+                <p className="text-xs text-neutral-500">{detailTeam.institution}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                {detailTeam.doc_url && (
+                  <a
+                    href={detailTeam.doc_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-md border border-neutral-200 px-2.5 py-1 text-[11px] font-medium text-neutral-700 hover:bg-neutral-50"
+                  >
+                    Berkas <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+                {detailTeam.video_url && (
+                  <a
+                    href={detailTeam.video_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-md border border-neutral-200 px-2.5 py-1 text-[11px] font-medium text-neutral-700 hover:bg-neutral-50"
+                  >
+                    Video <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+                <button
+                  onClick={() => setDetailTeamId(null)}
+                  className="rounded-lg p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-6 p-6">
+              {/* Per-criterion side-by-side */}
+              <div className="overflow-x-auto rounded-xl border border-neutral-200">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-neutral-200 bg-neutral-50 text-[11px] font-medium uppercase tracking-wider text-neutral-500">
+                      <th className="px-4 py-2.5">Kriteria</th>
+                      {detailPanelAll.map((j) => {
+                        const s = detailScores.find((x) => x.judge_id === j.id);
+                        return (
+                          <th key={j.id} className="px-3 py-2.5 text-center">
+                            {judgeCodeFor(j)}
+                            <div className="text-[10px] font-normal normal-case text-neutral-400">
+                              {j.name.split(',')[0]}
+                            </div>
+                            <div
+                              className={`mt-0.5 text-[10px] font-medium normal-case ${
+                                !s
+                                  ? 'text-neutral-400'
+                                  : (s.status || 'submitted') === 'submitted'
+                                  ? 'text-emerald-700'
+                                  : 'text-amber-700'
+                              }`}
+                            >
+                              {!s ? 'Belum' : (s.status || 'submitted') === 'submitted' ? 'Terkirim' : 'Draft'}
+                            </div>
+                          </th>
+                        );
+                      })}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-100">
+                    {detailRubric.map((c) => (
+                      <tr key={c.key}>
+                        <td className="px-4 py-2">
+                          <span className="mr-1.5 font-mono text-[10px] text-neutral-400">{c.code}</span>
+                          <span className="text-neutral-800">{c.label}</span>
+                          <span className="ml-1 font-mono text-[10px] text-neutral-400">({c.weightLabel})</span>
+                        </td>
+                        {detailPanelAll.map((j) => {
+                          const s = detailScores.find((x) => x.judge_id === j.id);
+                          const v = s?.criteria_scores?.[c.key];
+                          return (
+                            <td key={j.id} className="px-3 py-2 text-center font-mono tabular-nums text-neutral-700">
+                              {v !== undefined && v !== null ? v : '-'}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                    <tr className="bg-neutral-50 font-semibold">
+                      <td className="px-4 py-2.5 text-neutral-900">Total Tertimbang</td>
+                      {detailPanelAll.map((j) => {
+                        const s = detailScores.find((x) => x.judge_id === j.id);
+                        return (
+                          <td key={j.id} className="px-3 py-2.5 text-center font-mono text-[#0B1F33]">
+                            {s ? Number(s.total_score).toFixed(2) : '-'}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              {detailCatRow && (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  {[
+                    ['Rata-Rata (Terkirim)', detailCatRow.score !== null ? detailCatRow.score.toFixed(2) : '-'],
+                    ['Jumlah Juri', `${detailCatRow.judgeCount}/3`],
+                    ['Selisih Max-Min', detailCatRow.spread !== null ? detailCatRow.spread.toFixed(1) : '-'],
+                    ['Peringkat', detailCatRow.rank ? `#${detailCatRow.rank}` : '-'],
+                  ].map(([k, v]) => (
+                    <div key={k} className="rounded-lg border border-neutral-200 px-3 py-2.5">
+                      <p className="text-[10px] uppercase tracking-wider text-neutral-400">{k}</p>
+                      <p className="mt-0.5 font-mono text-base font-semibold text-neutral-900">{v}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Compliance & notes per judge */}
+              <div>
+                <p className="text-xs font-semibold text-neutral-800">Status Kepatuhan &amp; Catatan Juri</p>
+                <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-3">
+                  {detailPanelAll.map((j) => {
+                    const s = detailScores.find((x) => x.judge_id === j.id);
+                    const flagged = s ? isComplianceFlagged(s.compliance_status) : false;
+                    return (
+                      <div
+                        key={j.id}
+                        className={`rounded-lg border px-3 py-2.5 text-xs ${
+                          flagged ? 'border-amber-200 bg-amber-50/60' : 'border-neutral-200'
+                        }`}
+                      >
+                        <p className="font-medium text-neutral-800">
+                          <span className="mr-1 font-mono text-[10px] text-neutral-400">{judgeCodeFor(j)}</span>
+                          {j.name.split(',')[0]}
+                        </p>
+                        <p className={`mt-1 font-medium ${flagged ? 'text-amber-800' : 'text-neutral-600'}`}>
+                          {s ? s.compliance_status || '-' : 'Belum menilai'}
+                        </p>
+                        {s?.feedback && (
+                          <p className="mt-1.5 whitespace-pre-line leading-relaxed text-neutral-600">{s.feedback}</p>
+                        )}
+                        {s?.updated_at && (
+                          <p className="mt-1.5 font-mono text-[10px] text-neutral-400">
+                            Diperbarui {formatWib(s.updated_at)}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Disqualification (Admin decision) */}
+              <div
+                className={`rounded-xl border p-4 ${
+                  detailTeam.is_disqualified ? 'border-red-200 bg-red-50/50' : 'border-neutral-200'
+                }`}
+              >
+                <p className="text-xs font-semibold text-neutral-900">Keputusan Diskualifikasi (Panitia)</p>
+                {detailTeam.is_disqualified ? (
+                  <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="text-xs text-red-800">
+                      Tim didiskualifikasi. Alasan: <b>{detailTeam.disqualified_reason || '-'}</b>
+                    </p>
+                    <button
+                      disabled={savingDisq || settings.round_locked}
+                      onClick={() => submitDisqualification(false)}
+                      className="shrink-0 rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-50"
+                    >
+                      Batalkan Diskualifikasi
+                    </button>
+                  </div>
+                ) : (
+                  <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                    <input
+                      type="text"
+                      value={disqReason}
+                      onChange={(e) => setDisqReason(e.target.value)}
+                      placeholder="Alasan wajib diisi (misal: Similarity Turnitin 34% > 20%)"
+                      className="flex-1 rounded-md border border-neutral-300 px-3 py-1.5 text-xs focus:border-[#0B1F33] focus:outline-none"
+                    />
+                    <button
+                      disabled={savingDisq || disqReason.trim().length < 5 || settings.round_locked}
+                      onClick={() => submitDisqualification(true)}
+                      className="shrink-0 rounded-md bg-red-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-40"
+                    >
+                      Diskualifikasi Tim
+                    </button>
+                  </div>
+                )}
+                {settings.round_locked && (
+                  <p className="mt-2 text-[11px] text-neutral-500">
+                    Babak terkunci. Buka kunci di Ringkasan untuk mengubah keputusan.
+                  </p>
+                )}
+              </div>
+
+              {/* Team audit trail */}
+              <div>
+                <p className="text-xs font-semibold text-neutral-800">Riwayat Perubahan Tim</p>
+                {detailLogs.length === 0 ? (
+                  <p className="mt-2 text-xs text-neutral-400">Belum ada riwayat.</p>
+                ) : (
+                  <ul className="mt-2 divide-y divide-neutral-100 rounded-lg border border-neutral-200">
+                    {detailLogs.map((l, i) => (
+                      <li key={l.id || i} className="flex flex-col gap-0.5 px-3 py-2 text-xs sm:flex-row sm:gap-3">
+                        <span className="shrink-0 font-mono text-[11px] text-neutral-400 sm:w-32">
+                          {formatWib(l.created_at)}
+                        </span>
+                        <span className="shrink-0 font-medium text-neutral-800 sm:w-40">{l.actor_name}</span>
+                        <span className="text-neutral-600">
+                          <span className="mr-1.5 font-mono text-[10px] font-semibold text-neutral-500">{l.action}</span>
+                          {l.details}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

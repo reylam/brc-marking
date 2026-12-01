@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import logoImg from '../assets/logo.jpg';
 import { getCalibrationLabel, getRubric } from '../lib/rubrics';
+import { assignRanks, keyCriterionOf, onlySubmitted, round2 } from '../lib/scoring';
 import type { Category, Judge, OnlineScore, PortalSettings, Team, TeamAllocation } from '../types';
 
 interface PublicLeaderboardViewProps {
@@ -32,6 +33,9 @@ interface PublicRow {
   team: Team;
   avgScore: number | null;
   weighted40: number | null;
+  score: number | null;
+  keyAvg: number | null;
+  spread: number | null;
   rank: number | null;
   isFinalist: boolean;
   isDisq: boolean;
@@ -96,21 +100,15 @@ export const PublicLeaderboardView: React.FC<PublicLeaderboardViewProps> = ({
     }
 
     const rows: PublicRow[] = catTeams.map((team) => {
-      const list = scoresByTeam.get(team.id) || [];
+      const list = onlySubmitted(scoresByTeam.get(team.id) || []);
       const assignedJudges = allocsByTeam.get(team.id) || [];
-      let isDisq = false;
+      const isDisq = Boolean(team.is_disqualified);
       const totals: number[] = [];
       const criteriaSums: Record<string, number> = {};
       const criteriaCounts: Record<string, number> = {};
       const feedbacks: string[] = [];
 
       for (const s of list) {
-        if (
-          s.compliance_status.toLowerCase().includes('diskualifikasi') ||
-          s.similarity_check.toLowerCase().includes('diskualifikasi')
-        ) {
-          isDisq = true;
-        }
         totals.push(Number(s.total_score));
         if (s.feedback && s.feedback.trim()) feedbacks.push(s.feedback.trim());
         for (const c of rubric) {
@@ -142,10 +140,16 @@ export const PublicLeaderboardView: React.FC<PublicLeaderboardViewProps> = ({
         };
       });
 
+      const keyCrit = keyCriterionOf(activeCat.rubric_type);
+      const spread = totals.length >= 2 ? round2(Math.max(...totals) - Math.min(...totals)) : null;
+
       return {
         team,
         avgScore,
         weighted40,
+        score: avgScore,
+        keyAvg: avgCriteria[keyCrit] ?? null,
+        spread,
         rank: null,
         isFinalist: false,
         isDisq,
@@ -157,14 +161,10 @@ export const PublicLeaderboardView: React.FC<PublicLeaderboardViewProps> = ({
       };
     });
 
-    const ranked = rows
-      .filter((r) => r.avgScore !== null && !r.isDisq)
-      .sort((a, b) => (b.avgScore ?? 0) - (a.avgScore ?? 0));
-
-    ranked.forEach((r, idx) => {
-      r.rank = idx > 0 && r.avgScore === ranked[idx - 1].avgScore ? ranked[idx - 1].rank : idx + 1;
-      r.isFinalist = r.rank !== null && r.rank <= activeCat.finalist_quota;
-    });
+    assignRanks(rows.filter((r) => r.avgScore !== null && !r.isDisq));
+    for (const r of rows) {
+      r.isFinalist = !r.isDisq && r.rank !== null && r.rank <= activeCat.finalist_quota;
+    }
 
     return rows.sort((a, b) => {
       if (a.isDisq !== b.isDisq) return a.isDisq ? 1 : -1;
