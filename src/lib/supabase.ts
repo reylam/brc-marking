@@ -61,11 +61,21 @@ export async function loadPortalData(): Promise<PortalData> {
     settingsMap.set(row.key, row.value);
   }
 
+  const activeTeams = ((teamRes.data || []) as Team[]).filter((t) => {
+    if (!t.committee_notes) return true;
+    try {
+      const parsed = JSON.parse(t.committee_notes);
+      return !parsed?.archived;
+    } catch {
+      return true;
+    }
+  });
+
   return {
     categories: (catRes.data || []) as Category[],
     accounts: (accRes.data || []) as PortalAccount[],
     judges: (judgeRes.data || []) as Judge[],
-    teams: (teamRes.data || []) as Team[],
+    teams: activeTeams,
     onlineScores: (scoreRes.data || []) as OnlineScore[],
     arenaResults: (arenaRes.data || []) as ArenaResult[],
     allocations: (allocRes.data || []) as TeamAllocation[],

@@ -247,22 +247,22 @@ export interface PanelGroupDef {
 
 export const GROUP_PANEL_DEFINITIONS: Record<string, PanelGroupDef[]> = {
   'ci-sd': [
-    { group_name: 'Grup SD', judge_ids: ['sd-ibnu', 'sd-samson', 'sd-hansel'] },
+    { group_name: 'SD-G1', judge_ids: ['sd-ibnu', 'sd-samson', 'sd-hansel'] },
   ],
   'ci-smp': [
-    { group_name: 'SMP-1', judge_ids: ['smp-septian', 'smp-samson', 'smp-ibnu'] },
-    { group_name: 'SMP-2', judge_ids: ['smp-septian', 'smp-samson', 'smp-hansel'] },
-    { group_name: 'SMP-3', judge_ids: ['smp-septian', 'smp-ibnu', 'smp-hansel'] },
+    { group_name: 'SMP-G1', judge_ids: ['smp-septian', 'smp-samson', 'smp-ibnu'] },
+    { group_name: 'SMP-G2', judge_ids: ['smp-septian', 'smp-samson', 'smp-hansel'] },
+    { group_name: 'SMP-G3', judge_ids: ['smp-septian', 'smp-ibnu', 'smp-hansel'] },
   ],
   'ci-sma': [
-    { group_name: 'SMA-1', judge_ids: ['sma-marcel', 'sma-bakti', 'sma-rinda'] },
-    { group_name: 'SMA-2', judge_ids: ['sma-marcel', 'sma-bakti', 'sma-erna'] },
-    { group_name: 'SMA-3', judge_ids: ['sma-marcel', 'sma-ilman', 'sma-edo'] },
-    { group_name: 'SMA-4', judge_ids: ['sma-bakti', 'sma-ilman', 'sma-edo'] },
+    { group_name: 'SMA-G1', judge_ids: ['sma-marcel', 'sma-bakti', 'sma-rinda'] },
+    { group_name: 'SMA-G2', judge_ids: ['sma-marcel', 'sma-bakti', 'sma-erna'] },
+    { group_name: 'SMA-G3', judge_ids: ['sma-marcel', 'sma-ilman', 'sma-edo'] },
+    { group_name: 'SMA-G4', judge_ids: ['sma-bakti', 'sma-ilman', 'sma-edo'] },
   ],
   aiot: [
-    { group_name: 'AIoT-1', judge_ids: ['aiot-rinda', 'aiot-erna', 'aiot-ilman'] },
-    { group_name: 'AIoT-2', judge_ids: ['aiot-rinda', 'aiot-erna', 'aiot-edo'] },
+    { group_name: 'AIOT-G1', judge_ids: ['aiot-rinda', 'aiot-erna', 'aiot-ilman'] },
+    { group_name: 'AIOT-G2', judge_ids: ['aiot-rinda', 'aiot-erna', 'aiot-edo'] },
   ],
 };
 

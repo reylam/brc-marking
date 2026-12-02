@@ -1,0 +1,284 @@
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from difflib import SequenceMatcher
+import openpyxl
+
+SHEET_URL = (
+    "https://docs.google.com/spreadsheets/d/"
+    "1jKHUllGtXKQBP9YmGA3pRcsBYIyOF8CKOdM4vqjUbFY/export?format=xlsx"
+)
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "https://kgkicilbdyqqrbizrrww.supabase.co")
+SUPABASE_KEY = os.environ.get(
+    "SUPABASE_SECRET_KEY",
+    os.environ.get("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_Cz98uoWj2WaPodfmoonXgg_3RlV-Fr7"),
+)
+
+GROUP_JUDGES = {
+    "SD-G1": ["sd-ibnu", "sd-samson", "sd-hansel"],
+    "SMP-G1": ["smp-septian", "smp-samson", "smp-ibnu"],
+    "SMP-G2": ["smp-septian", "smp-samson", "smp-hansel"],
+    "SMP-G3": ["smp-septian", "smp-ibnu", "smp-hansel"],
+    "SMA-G1": ["sma-marcel", "sma-bakti", "sma-rinda"],
+    "SMA-G2": ["sma-marcel", "sma-bakti", "sma-erna"],
+    "SMA-G3": ["sma-marcel", "sma-ilman", "sma-edo"],
+    "SMA-G4": ["sma-bakti", "sma-ilman", "sma-edo"],
+    "AIOT-G1": ["aiot-rinda", "aiot-erna", "aiot-ilman"],
+    "AIOT-G2": ["aiot-rinda", "aiot-erna", "aiot-edo"],
+}
+
+ONLINE_CATS = {"ci-sd", "ci-smp", "ci-sma", "aiot"}
+
+
+def norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", str(s or "").lower())
+
+
+def clean_val(v) -> str:
+    if v is None:
+        return ""
+    s = str(v).strip()
+    if s in ("-", "—", "N/A", "n/a"):
+        return ""
+    return s
+
+
+def api_request(method: str, path: str, payload=None, extra_headers=None):
+    url = f"{SUPABASE_URL}/rest/v1/{path}"
+    headers = {
+        "apikey": SUPABASE_KEY,
+        "Authorization": f"Bearer {SUPABASE_KEY}",
+    }
+    if extra_headers:
+        headers.update(extra_headers)
+    data = None
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            raw = resp.read().decode("utf-8")
+            return resp.status, json.loads(raw) if raw else None
+    except urllib.error.HTTPError as e:
+        err = e.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"HTTP {e.code} {method} {path}: {err}")
+
+
+def load_sheet_teams(xlsx_path: str):
+    wb = openpyxl.load_workbook(xlsx_path, data_only=True)
+    sheet_teams = []
+
+    ws_cr = wb["Rekap Karya - Creative Robot"]
+    for r in range(1, ws_cr.max_row + 1):
+        tid = clean_val(ws_cr.cell(r, 1).value)
+        if not tid.startswith(("SD-", "SMP-", "SMA-")):
+            continue
+        cat = "ci-sd" if tid.startswith("SD-") else ("ci-smp" if tid.startswith("SMP-") else "ci-sma")
+        sheet_teams.append(
+            {
+                "id": tid,
+                "category_id": cat,
+                "team_name": clean_val(ws_cr.cell(r, 2).value),
+                "project_title": clean_val(ws_cr.cell(r, 3).value),
+                "doc_url": clean_val(ws_cr.cell(r, 4).value),
+                "surat_pernyataan": clean_val(ws_cr.cell(r, 5).value),
+                "video_url": clean_val(ws_cr.cell(r, 6).value),
+                "dokumen_pendukung": clean_val(ws_cr.cell(r, 7).value),
+                "status_karya": clean_val(ws_cr.cell(r, 8).value),
+                "group_name": clean_val(ws_cr.cell(r, 9).value),
+            }
+        )
+
+    ws_ai = wb["Rekap Karya - AIoT"]
+    for r in range(1, ws_ai.max_row + 1):
+        tid = clean_val(ws_ai.cell(r, 1).value)
+        if not tid.startswith("AIOT-"):
+            continue
+        sheet_teams.append(
+            {
+                "id": tid,
+                "category_id": "aiot",
+                "team_name": clean_val(ws_ai.cell(r, 2).value),
+                "project_title": clean_val(ws_ai.cell(r, 3).value),
+                "doc_url": clean_val(ws_ai.cell(r, 4).value),
+                "surat_pernyataan": clean_val(ws_ai.cell(r, 5).value),
+                "video_url": clean_val(ws_ai.cell(r, 6).value),
+                "dokumen_pendukung": clean_val(ws_ai.cell(r, 7).value),
+                "status_karya": clean_val(ws_ai.cell(r, 9).value),
+                "group_name": clean_val(ws_ai.cell(r, 10).value),
+            }
+        )
+
+    return sheet_teams
+
+
+def main():
+    xlsx_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "rekap_karya.xlsx"
+    )
+    if not os.path.exists(xlsx_path):
+        print(f"Downloading Google Sheet -> {xlsx_path} ...")
+        urllib.request.urlretrieve(SHEET_URL, xlsx_path)
+
+    sheet_teams = load_sheet_teams(xlsx_path)
+    print(f"Loaded {len(sheet_teams)} teams from spreadsheet.")
+
+    _, live_teams = api_request("GET", "teams?select=*&limit=500")
+    live_online = [t for t in live_teams if t["category_id"] in ONLINE_CATS]
+    print(f"Loaded {len(live_online)} existing online teams from Supabase.")
+
+    # Preserve registration metadata (institution, leader, members) by matching team_name
+    used_live = set()
+    meta_by_new_id = {}
+
+    # Pass 1: exact normalized name match within same category
+    for st in sheet_teams:
+        sn = norm(st["team_name"])
+        for lt in live_online:
+            if lt["id"] in used_live or lt["category_id"] != st["category_id"]:
+                continue
+            if norm(lt["team_name"]) == sn:
+                meta_by_new_id[st["id"]] = lt
+                used_live.add(lt["id"])
+                break
+
+    # Pass 2: fuzzy match >= 0.80 within same category
+    for st in sheet_teams:
+        if st["id"] in meta_by_new_id:
+            continue
+        sn = norm(st["team_name"])
+        best = None
+        best_score = 0.0
+        for lt in live_online:
+            if lt["id"] in used_live or lt["category_id"] != st["category_id"]:
+                continue
+            ln = norm(lt["team_name"])
+            ratio = SequenceMatcher(None, sn, ln).ratio()
+            if sn and ln and (sn in ln or ln in sn):
+                ratio = max(ratio, 0.85)
+            if ratio > best_score:
+                best_score = ratio
+                best = lt
+        if best and best_score >= 0.80:
+            meta_by_new_id[st["id"]] = best
+            used_live.add(best["id"])
+
+    print(f"Matched registration metadata for {len(meta_by_new_id)}/{len(sheet_teams)} teams.")
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    active_ids = set()
+
+    # Update all 121 active online teams in Supabase
+    for st in sheet_teams:
+        tid = st["id"]
+        active_ids.add(tid)
+        sort_num = int(tid.split("-")[1])
+        meta = meta_by_new_id.get(tid)
+
+        notes_obj = {"status_karya": st["status_karya"] or "Sudah"}
+        if st["surat_pernyataan"]:
+            notes_obj["surat_pernyataan"] = st["surat_pernyataan"]
+        if st["dokumen_pendukung"]:
+            notes_obj["dokumen_pendukung"] = st["dokumen_pendukung"]
+
+        update_payload = {
+            "team_name": st["team_name"],
+            "institution": meta["institution"] if meta else "",
+            "leader_name": meta["leader_name"] if meta else "",
+            "leader_email": meta["leader_email"] if meta else "",
+            "leader_phone_last4": meta["leader_phone_last4"] if meta else "2026",
+            "member_1": meta["member_1"] if meta else "",
+            "member_2": meta["member_2"] if meta else "",
+            "registration_source": meta["registration_source"] if meta else "Reguler",
+            "group_name": st["group_name"],
+            "project_title": st["project_title"],
+            "doc_url": st["doc_url"],
+            "video_url": st["video_url"],
+            "submitted_at": now_iso if st["status_karya"].lower() == "sudah" else None,
+            "is_disqualified": False,
+            "disqualified_reason": "",
+            "committee_notes": json.dumps(notes_obj, ensure_ascii=False),
+            "sort_order": sort_num,
+        }
+        api_request("PATCH", f"teams?id=eq.{urllib.parse.quote(tid)}", update_payload)
+
+    print(f"Updated {len(active_ids)} active online teams in Supabase.")
+
+    # Archive any leftover unused online team slots not in the 121-team sheet
+    leftover_ids = [lt["id"] for lt in live_online if lt["id"] not in active_ids]
+    for tid in leftover_ids:
+        api_request(
+            "PATCH",
+            f"teams?id=eq.{urllib.parse.quote(tid)}",
+            {
+                "group_name": "",
+                "project_title": "",
+                "doc_url": "",
+                "video_url": "",
+                "submitted_at": None,
+                "is_disqualified": True,
+                "disqualified_reason": "Tidak terdaftar pada rekap karya babak penyisihan",
+                "committee_notes": json.dumps({"archived": True}),
+                "sort_order": 999,
+            },
+        )
+    print(f"Archived {len(leftover_ids)} unused online team slots: {leftover_ids}")
+
+    # Rebuild team_allocations from scratch matching Pembagian Grup Juri
+    api_request("DELETE", "team_allocations?assigned_day=gt.0")
+    print("Cleared old team_allocations.")
+
+    # Group teams by group_name in sorted order for balanced Day 1/2/3 split
+    by_group = {}
+    for st in sheet_teams:
+        by_group.setdefault(st["group_name"], []).append(st)
+
+    allocations = []
+    for gname, gteams in sorted(by_group.items()):
+        panel_judges = GROUP_JUDGES.get(gname)
+        if not panel_judges:
+            raise RuntimeError(f"Unknown group_name in sheet: {gname}")
+        gteams_sorted = sorted(gteams, key=lambda x: int(x["id"].split("-")[1]))
+        n = len(gteams_sorted)
+        d1_cut = (n + 2) // 3
+        d2_cut = d1_cut + ((n + 1) // 3)
+        for i, st in enumerate(gteams_sorted):
+            day = 1 if i < d1_cut else (2 if i < d2_cut else 3)
+            for jid in panel_judges:
+                allocations.append(
+                    {
+                        "team_id": st["id"],
+                        "judge_id": jid,
+                        "category_id": st["category_id"],
+                        "group_name": gname,
+                        "assigned_day": day,
+                    }
+                )
+
+    for i in range(0, len(allocations), 100):
+        chunk = allocations[i : i + 100]
+        api_request(
+            "POST",
+            "team_allocations?on_conflict=team_id,judge_id",
+            chunk,
+            extra_headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
+        )
+    print(f"Inserted {len(allocations)} team_allocations across {len(by_group)} groups.")
+
+    # Clean up stale 0-score test draft on SD-03 if present
+    _, drafts = api_request("GET", "online_scores?status=eq.draft&total_score=eq.0&select=id,team_id,judge_id")
+    for d in drafts or []:
+        api_request("DELETE", f"online_scores?id=eq.{d['id']}")
+        print(f"Deleted stale 0-score draft: {d}")
+
+    print("SYNC COMPLETE!")
+
+
+if __name__ == "__main__":
+    main()

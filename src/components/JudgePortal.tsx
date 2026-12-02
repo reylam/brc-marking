@@ -56,6 +56,29 @@ interface JudgePortalProps {
 
 const DEADLINE_ISO = '2026-12-04T17:00:00+07:00';
 
+interface TeamSubmissionMeta {
+  status_karya?: string;
+  surat_pernyataan?: string;
+  dokumen_pendukung?: string;
+}
+
+function parseTeamSubmissionMeta(notes?: string): TeamSubmissionMeta {
+  if (!notes) return {};
+  try {
+    const parsed = JSON.parse(notes);
+    if (parsed && typeof parsed === 'object') return parsed as TeamSubmissionMeta;
+  } catch {
+    // ignore non-JSON notes
+  }
+  return {};
+}
+
+function extractFirstUrl(text?: string): string | null {
+  if (!text) return null;
+  const match = text.match(/https?:\/\/[^\s]+/i);
+  return match ? match[0] : null;
+}
+
 function getCountdownText(): string {
   const diff = new Date(DEADLINE_ISO).getTime() - Date.now();
   if (diff <= 0) return 'Batas waktu telah berakhir';
@@ -633,6 +656,8 @@ export const JudgePortal: React.FC<JudgePortalProps> = ({
                 const sc = myScoreMap.get(team.id);
                 const selected = team.id === activeTeam?.id;
                 const alloc = myAllocationMap.get(team.id);
+                const meta = parseTeamSubmissionMeta(team.committee_notes);
+                const notSubmittedYet = meta.status_karya?.toLowerCase().includes('belum');
                 return (
                   <button
                     key={team.id}
@@ -658,7 +683,9 @@ export const JudgePortal: React.FC<JudgePortalProps> = ({
                         </span>
                       </div>
                       <p className="mt-0.5 truncate text-[11px] text-neutral-400">
-                        {team.institution}
+                        {notSubmittedYet
+                          ? 'Belum mengumpulkan karya'
+                          : team.project_title || team.institution || '-'}
                       </p>
                     </div>
                     {sc?.status === 'submitted' ? (
@@ -669,6 +696,10 @@ export const JudgePortal: React.FC<JudgePortalProps> = ({
                     ) : sc?.status === 'draft' ? (
                       <span className="shrink-0 rounded bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700">
                         Draft
+                      </span>
+                    ) : notSubmittedYet ? (
+                      <span className="shrink-0 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+                        Belum
                       </span>
                     ) : (
                       <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" />
@@ -694,79 +725,144 @@ export const JudgePortal: React.FC<JudgePortalProps> = ({
                 )}
 
                 {/* Team Header + File Buttons */}
-                <div className="flex flex-col gap-4 border-b border-neutral-200 pb-5 sm:flex-row sm:items-start sm:justify-between">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-500">
-                      <span className="font-mono font-semibold text-[#0B1F33]">
-                        {activeTeam.team_code}
-                      </span>
-                      <span>&middot;</span>
-                      <span>{activeTeam.group_name || 'Panel'}</span>
-                      <span>&middot;</span>
-                      <span>{activeCategory.name}</span>
-                      {existingScore?.status === 'submitted' ? (
-                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                          Terkirim
-                        </span>
-                      ) : existingScore?.status === 'draft' ? (
-                        <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700">
-                          Draft Tersimpan
-                        </span>
-                      ) : (
-                        <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-500">
-                          Belum Dinilai
-                        </span>
+                {(() => {
+                  const activeMeta = parseTeamSubmissionMeta(activeTeam.committee_notes);
+                  const isNotSubmitted = activeMeta.status_karya?.toLowerCase().includes('belum');
+                  const suratUrl = extractFirstUrl(activeMeta.surat_pernyataan);
+                  const dokUrl = extractFirstUrl(activeMeta.dokumen_pendukung);
+                  const dokHasExtraText =
+                    activeMeta.dokumen_pendukung &&
+                    activeMeta.dokumen_pendukung.trim() !== dokUrl;
+
+                  return (
+                    <div className="space-y-3 border-b border-neutral-200 pb-5">
+                      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-500">
+                            <span className="font-mono font-semibold text-[#0B1F33]">
+                              {activeTeam.team_code}
+                            </span>
+                            <span>&middot;</span>
+                            <span>{activeTeam.group_name || 'Panel'}</span>
+                            <span>&middot;</span>
+                            <span>{activeCategory.name}</span>
+                            {isNotSubmitted && (
+                              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                                Belum Mengumpulkan Karya
+                              </span>
+                            )}
+                            {existingScore?.status === 'submitted' ? (
+                              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                                Terkirim
+                              </span>
+                            ) : existingScore?.status === 'draft' ? (
+                              <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700">
+                                Draft Tersimpan
+                              </span>
+                            ) : (
+                              <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-500">
+                                Belum Dinilai
+                              </span>
+                            )}
+                          </div>
+                          <h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-neutral-900">
+                            {activeTeam.team_name}
+                          </h1>
+                          {activeTeam.project_title && (
+                            <p className="mt-1 text-sm font-medium text-[#0B1F33]">
+                              {activeTeam.project_title}
+                            </p>
+                          )}
+                          {(activeTeam.institution || activeTeam.leader_name) && (
+                            <p className="mt-1 text-xs text-neutral-500">
+                              {[
+                                activeTeam.institution,
+                                activeTeam.leader_name ? `Ketua: ${activeTeam.leader_name}` : '',
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                              {[activeTeam.member_1, activeTeam.member_2].filter(Boolean).length > 0
+                                ? ` (${[activeTeam.member_1, activeTeam.member_2].filter(Boolean).join(', ')})`
+                                : ''}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex shrink-0 flex-wrap items-center gap-2">
+                          {activeTeam.doc_url ? (
+                            <a
+                              href={activeTeam.doc_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-medium text-neutral-800 transition hover:border-neutral-400 hover:bg-neutral-50"
+                            >
+                              <FileText className="h-3.5 w-3.5 text-[#0B1F33]" />
+                              {isAiot ? 'Buka Full Proposal' : 'Buka Makalah'}
+                              <ExternalLink className="h-3 w-3 text-neutral-400" />
+                            </a>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-amber-300 bg-amber-50/50 px-3 py-2 text-xs text-amber-800">
+                              <AlertTriangle className="h-3.5 w-3.5" />
+                              {isNotSubmitted ? 'Belum mengumpulkan makalah' : 'Link berkas belum diisi'}
+                            </span>
+                          )}
+
+                          {activeTeam.video_url ? (
+                            <a
+                              href={activeTeam.video_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-medium text-neutral-800 transition hover:border-neutral-400 hover:bg-neutral-50"
+                            >
+                              <Video className="h-3.5 w-3.5 text-[#0B1F33]" />
+                              Buka Video
+                              <ExternalLink className="h-3 w-3 text-neutral-400" />
+                            </a>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-amber-300 bg-amber-50/50 px-3 py-2 text-xs text-amber-800">
+                              <Video className="h-3.5 w-3.5" />
+                              {isNotSubmitted ? 'Belum mengumpulkan video' : 'Link video belum diisi'}
+                            </span>
+                          )}
+
+                          {suratUrl && (
+                            <a
+                              href={suratUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs font-medium text-neutral-700 transition hover:border-neutral-300 hover:bg-neutral-100"
+                            >
+                              <FileText className="h-3.5 w-3.5 text-neutral-500" />
+                              Surat Pernyataan
+                              <ExternalLink className="h-3 w-3 text-neutral-400" />
+                            </a>
+                          )}
+
+                          {dokUrl && (
+                            <a
+                              href={dokUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs font-medium text-neutral-700 transition hover:border-neutral-300 hover:bg-neutral-100"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5 text-neutral-500" />
+                              Dokumen Pendukung
+                            </a>
+                          )}
+                        </div>
+                      </div>
+
+                      {dokHasExtraText && (
+                        <div className="rounded-lg border border-sky-200 bg-sky-50/60 px-3.5 py-2 text-xs text-sky-900">
+                          <span className="font-semibold">Catatan / Dokumen Pendukung: </span>
+                          <span className="whitespace-pre-line break-words">
+                            {activeMeta.dokumen_pendukung}
+                          </span>
+                        </div>
                       )}
                     </div>
-                    <h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-neutral-900">
-                      {activeTeam.team_name}
-                    </h1>
-                    <p className="mt-1 text-xs text-neutral-500">
-                      {activeTeam.institution} &middot; Ketua: {activeTeam.leader_name}
-                      {[activeTeam.member_1, activeTeam.member_2].filter(Boolean).length > 0
-                        ? ` (${[activeTeam.member_1, activeTeam.member_2].filter(Boolean).join(', ')})`
-                        : ''}
-                    </p>
-                  </div>
-
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
-                    {activeTeam.doc_url ? (
-                      <a
-                        href={activeTeam.doc_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-medium text-neutral-800 transition hover:border-neutral-400 hover:bg-neutral-50"
-                      >
-                        <FileText className="h-3.5 w-3.5 text-[#0B1F33]" />
-                        {isAiot ? 'Buka Full Proposal' : 'Buka Makalah'}
-                        <ExternalLink className="h-3 w-3 text-neutral-400" />
-                      </a>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-amber-300 bg-amber-50/50 px-3 py-2 text-xs text-amber-800">
-                        <AlertTriangle className="h-3.5 w-3.5" />
-                        Link berkas belum diisi panitia
-                      </span>
-                    )}
-
-                    {activeTeam.video_url ? (
-                      <a
-                        href={activeTeam.video_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-medium text-neutral-800 transition hover:border-neutral-400 hover:bg-neutral-50"
-                      >
-                        <Video className="h-3.5 w-3.5 text-[#0B1F33]" />
-                        Buka Video
-                        <ExternalLink className="h-3 w-3 text-neutral-400" />
-                      </a>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-amber-300 bg-amber-50/50 px-3 py-2 text-xs text-amber-800">
-                        <Video className="h-3.5 w-3.5" />
-                        Link video belum diisi
-                      </span>
-                    )}
-                  </div>
-                </div>
+                  );
+                })()}
 
                 {/* Technical Rules Info Box */}
                 <div className="flex items-start gap-2.5 rounded-lg border border-neutral-200 bg-white px-4 py-3 text-xs leading-relaxed text-neutral-600">
