@@ -729,10 +729,11 @@ export const JudgePortal: React.FC<JudgePortalProps> = ({
                   const activeMeta = parseTeamSubmissionMeta(activeTeam.committee_notes);
                   const isNotSubmitted = activeMeta.status_karya?.toLowerCase().includes('belum');
                   const suratUrl = extractFirstUrl(activeMeta.surat_pernyataan);
-                  const dokUrl = extractFirstUrl(activeMeta.dokumen_pendukung);
+                  const supportingDocRaw = activeTeam.supporting_doc_url || activeMeta.dokumen_pendukung || '';
+                  const dokUrl = extractFirstUrl(supportingDocRaw);
                   const dokHasExtraText =
-                    activeMeta.dokumen_pendukung &&
-                    activeMeta.dokumen_pendukung.trim() !== dokUrl;
+                    supportingDocRaw &&
+                    supportingDocRaw.trim() !== dokUrl;
 
                   return (
                     <div className="space-y-3 border-b border-neutral-200 pb-5">
@@ -854,9 +855,9 @@ export const JudgePortal: React.FC<JudgePortalProps> = ({
 
                       {dokHasExtraText && (
                         <div className="rounded-lg border border-sky-200 bg-sky-50/60 px-3.5 py-2 text-xs text-sky-900">
-                          <span className="font-semibold">Catatan / Dokumen Pendukung: </span>
+                          <span className="font-semibold">Dokumen Pendukung: </span>
                           <span className="whitespace-pre-line break-words">
-                            {activeMeta.dokumen_pendukung}
+                            {supportingDocRaw}
                           </span>
                         </div>
                       )}

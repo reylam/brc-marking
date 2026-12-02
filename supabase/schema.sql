@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS public.teams (
   subtheme TEXT NOT NULL DEFAULT '',
   doc_url TEXT NOT NULL DEFAULT '',
   video_url TEXT NOT NULL DEFAULT '',
+  supporting_doc_url TEXT NOT NULL DEFAULT '',
   submitted_at TIMESTAMPTZ,
   final_offline_score NUMERIC(5,2),
   is_disqualified BOOLEAN NOT NULL DEFAULT FALSE,

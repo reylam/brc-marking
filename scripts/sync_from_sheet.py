@@ -178,6 +178,7 @@ def main():
     active_ids = set()
 
     live_by_id = {lt["id"]: lt for lt in live_online}
+    has_supporting_col = bool(live_online and "supporting_doc_url" in live_online[0])
     patched_count = 0
     # Update all active online teams in Supabase (skip unchanged rows for speed)
     for st in sheet_teams:
@@ -212,8 +213,10 @@ def main():
             "committee_notes": notes_str,
             "sort_order": sort_num,
         }
+        if has_supporting_col:
+            update_payload["supporting_doc_url"] = st["dokumen_pendukung"]
         cur = live_by_id.get(tid)
-        check_keys = ("team_name", "group_name", "project_title", "doc_url", "video_url", "committee_notes", "is_disqualified", "sort_order")
+        check_keys = ("team_name", "group_name", "project_title", "doc_url", "video_url", "committee_notes", "is_disqualified", "sort_order") + (("supporting_doc_url",) if has_supporting_col else ())
         if cur and all(cur.get(k) == update_payload.get(k) for k in check_keys):
             continue
         api_request("PATCH", f"teams?id=eq.{urllib.parse.quote(tid)}", update_payload)

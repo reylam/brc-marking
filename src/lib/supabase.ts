@@ -84,15 +84,31 @@ const CANONICAL_JUDGE_NAMES: Record<string, string> = {
     name: (j.account_id && CANONICAL_JUDGE_NAMES[j.account_id]) || j.name,
   }));
 
-  const activeTeams = ((teamRes.data || []) as Team[]).filter((t) => {
-    if (!t.committee_notes) return true;
-    try {
-      const parsed = JSON.parse(t.committee_notes);
-      return !parsed?.archived;
-    } catch {
-      return true;
-    }
-  });
+  const activeTeams = ((teamRes.data || []) as Team[])
+    .filter((t) => {
+      if (!t.committee_notes) return true;
+      try {
+        const parsed = JSON.parse(t.committee_notes);
+        return !parsed?.archived;
+      } catch {
+        return true;
+      }
+    })
+    .map((t) => {
+      let fallbackDoc = '';
+      if (!t.supporting_doc_url && t.committee_notes) {
+        try {
+          const parsed = JSON.parse(t.committee_notes);
+          if (parsed?.dokumen_pendukung) fallbackDoc = String(parsed.dokumen_pendukung);
+        } catch {
+          // ignore
+        }
+      }
+      return {
+        ...t,
+        supporting_doc_url: t.supporting_doc_url || fallbackDoc,
+      };
+    });
 
   return {
     categories: (catRes.data || []) as Category[],
@@ -155,6 +171,7 @@ export async function saveTeamUpdate(
       | 'subtheme'
       | 'doc_url'
       | 'video_url'
+      | 'supporting_doc_url'
       | 'submitted_at'
       | 'final_offline_score'
       | 'is_disqualified'
@@ -169,7 +186,35 @@ export async function saveTeamUpdate(
     .eq('id', teamId)
     .select()
     .single();
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (patch.supporting_doc_url !== undefined && error.message.includes('supporting_doc_url')) {
+      const { supporting_doc_url, ...rest } = patch;
+      const { data: existing } = await supabase
+        .from('teams')
+        .select('committee_notes')
+        .eq('id', teamId)
+        .single();
+      let notesObj: Record<string, unknown> = {};
+      if (existing?.committee_notes) {
+        try {
+          notesObj = JSON.parse(existing.committee_notes);
+        } catch {
+          notesObj = {};
+        }
+      }
+      if (supporting_doc_url) notesObj.dokumen_pendukung = supporting_doc_url;
+      else delete notesObj.dokumen_pendukung;
+      const { data: fbData, error: fbErr } = await supabase
+        .from('teams')
+        .update({ ...rest, committee_notes: JSON.stringify(notesObj) })
+        .eq('id', teamId)
+        .select()
+        .single();
+      if (fbErr) throw new Error(fbErr.message);
+      return { ...(fbData as Team), supporting_doc_url };
+    }
+    throw new Error(error.message);
+  }
   return data as Team;
 }
 

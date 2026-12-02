@@ -61,6 +61,7 @@ export interface Team {
   subtheme: string;
   doc_url: string;
   video_url: string;
+  supporting_doc_url?: string;
   submitted_at: string | null;
   final_offline_score: number | null;
   is_disqualified: boolean;

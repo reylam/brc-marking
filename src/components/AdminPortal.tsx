@@ -66,7 +66,12 @@ interface AdminPortalProps {
   auditLogs: AuditLog[];
   onSetDisqualification: (teamId: string, isDisq: boolean, reason: string) => Promise<void>;
   onSaveFinalScore: (teamId: string, finalScore: number | null) => Promise<void>;
-  onSaveLinks: (teamId: string, docUrl: string, videoUrl: string) => Promise<void>;
+  onSaveLinks: (
+    teamId: string,
+    docUrl: string,
+    videoUrl: string,
+    supportingDocUrl: string
+  ) => Promise<void>;
   onSaveArena: (result: ArenaResult) => Promise<void>;
   onReassignGroup: (
     teamId: string,
@@ -149,7 +154,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   const [filesCatId, setFilesCatId] = useState(onlineCats[0]?.id || 'ci-sd');
   const [filesSearch, setFilesSearch] = useState('');
-  const [linkDrafts, setLinkDrafts] = useState<Record<string, { doc_url: string; video_url: string }>>({});
+  const [linkDrafts, setLinkDrafts] = useState<
+    Record<string, { doc_url: string; video_url: string; supporting_doc_url: string }>
+  >({});
   const [savingTeamId, setSavingTeamId] = useState<string | null>(null);
 
   const [teamLookup, setTeamLookup] = useState('');
@@ -1407,6 +1414,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       <th className="px-3 py-3">Tim &amp; Instansi</th>
                       <th className="px-3 py-3">Link Makalah / Proposal</th>
                       <th className="px-3 py-3">Link Video</th>
+                      <th className="px-3 py-3">Dokumen Pendukung</th>
                       <th className="px-4 py-3 text-right">Aksi</th>
                     </tr>
                   </thead>
@@ -1423,7 +1431,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         );
                       })
                       .map((t) => {
-                        const d = linkDrafts[t.id] || { doc_url: t.doc_url, video_url: t.video_url };
+                        const d = linkDrafts[t.id] || {
+                          doc_url: t.doc_url,
+                          video_url: t.video_url,
+                          supporting_doc_url: t.supporting_doc_url || '',
+                        };
                         const dirty = Boolean(linkDrafts[t.id]);
                         return (
                           <tr key={t.id} className={dirty ? 'bg-amber-50/30' : 'hover:bg-neutral-50/70'}>
@@ -1445,7 +1457,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                   }))
                                 }
                                 placeholder="https://drive.google.com/..."
-                                className="w-full min-w-[200px] rounded border border-neutral-300 px-2 py-1 text-xs focus:border-[#0B1F33] focus:outline-none"
+                                className="w-full min-w-[180px] rounded border border-neutral-300 px-2 py-1 text-xs focus:border-[#0B1F33] focus:outline-none"
                               />
                             </td>
                             <td className="px-3 py-2.5">
@@ -1459,7 +1471,21 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                   }))
                                 }
                                 placeholder="https://youtu.be/..."
-                                className="w-full min-w-[200px] rounded border border-neutral-300 px-2 py-1 text-xs focus:border-[#0B1F33] focus:outline-none"
+                                className="w-full min-w-[180px] rounded border border-neutral-300 px-2 py-1 text-xs focus:border-[#0B1F33] focus:outline-none"
+                              />
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <input
+                                type="text"
+                                value={d.supporting_doc_url}
+                                onChange={(e) =>
+                                  setLinkDrafts((prev) => ({
+                                    ...prev,
+                                    [t.id]: { ...d, supporting_doc_url: e.target.value },
+                                  }))
+                                }
+                                placeholder="Link / catatan dokumen pendukung..."
+                                className="w-full min-w-[180px] rounded border border-neutral-300 px-2 py-1 text-xs focus:border-[#0B1F33] focus:outline-none"
                               />
                             </td>
                             <td className="px-4 py-2.5 text-right">
@@ -1468,7 +1494,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                 onClick={async () => {
                                   setSavingTeamId(t.id);
                                   try {
-                                    await onSaveLinks(t.id, d.doc_url.trim(), d.video_url.trim());
+                                    await onSaveLinks(
+                                      t.id,
+                                      d.doc_url.trim(),
+                                      d.video_url.trim(),
+                                      d.supporting_doc_url.trim()
+                                    );
                                     setLinkDrafts((prev) => {
                                       const next = { ...prev };
                                       delete next[t.id];

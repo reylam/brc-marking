@@ -196,11 +196,17 @@ export default function App() {
     }
   };
 
-  const handleSaveLinks = async (teamId: string, docUrl: string, videoUrl: string) => {
+  const handleSaveLinks = async (
+    teamId: string,
+    docUrl: string,
+    videoUrl: string,
+    supportingDocUrl = ''
+  ) => {
     try {
       const updated = await saveTeamUpdate(teamId, {
         doc_url: docUrl,
         video_url: videoUrl,
+        supporting_doc_url: supportingDocUrl,
         submitted_at: docUrl || videoUrl ? new Date().toISOString() : null,
       });
       setData((prev) =>
