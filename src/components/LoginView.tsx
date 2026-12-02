@@ -6,6 +6,7 @@ import type { AuthSession, PortalAccount, Team } from '../types';
 interface LoginViewProps {
   accounts: PortalAccount[];
   teams: Team[];
+  resultsPublished: boolean;
   onLogin: (session: AuthSession) => void;
   onOpenLeaderboard: () => void;
 }
@@ -15,6 +16,7 @@ type LoginTab = 'participant' | 'judge' | 'admin';
 export const LoginView: React.FC<LoginViewProps> = ({
   accounts,
   teams,
+  resultsPublished,
   onLogin,
   onOpenLeaderboard,
 }) => {
@@ -271,27 +273,29 @@ export const LoginView: React.FC<LoginViewProps> = ({
             </button>
           </form>
 
-          {/* Direct Public Leaderboard Access Button (No Login Required) */}
-          <button
-            type="button"
-            onClick={onOpenLeaderboard}
-            className="mt-4 flex w-full items-center justify-between rounded-xl border border-neutral-200 bg-white px-4 py-3 text-left transition hover:border-[#0B1F33]/40 hover:bg-neutral-50"
-          >
-            <div className="flex items-center gap-3">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0B1F33]/10 text-[#0B1F33]">
-                <Trophy className="h-4 w-4" />
+          {/* Direct Public Leaderboard Access Button (Only shown when results are published) */}
+          {resultsPublished && (
+            <button
+              type="button"
+              onClick={onOpenLeaderboard}
+              className="mt-4 flex w-full items-center justify-between rounded-xl border border-neutral-200 bg-white px-4 py-3 text-left transition hover:border-[#0B1F33]/40 hover:bg-neutral-50"
+            >
+              <div className="flex items-center gap-3">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0B1F33]/10 text-[#0B1F33]">
+                  <Trophy className="h-4 w-4" />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-neutral-900">
+                    Lihat Leaderboard &amp; Skor Finalis (Tanpa Login)
+                  </p>
+                  <p className="text-[11px] text-neutral-500">
+                    Peringkat seluruh tim &amp; rincian nilai babak penyisihan
+                  </p>
+                </div>
               </div>
-              <div>
-                <p className="text-xs font-semibold text-neutral-900">
-                  Lihat Leaderboard &amp; Skor Finalis (Tanpa Login)
-                </p>
-                <p className="text-[11px] text-neutral-500">
-                  Peringkat seluruh tim &amp; rincian nilai babak penyisihan
-                </p>
-              </div>
-            </div>
-            <ArrowRight className="h-4 w-4 text-neutral-400" />
-          </button>
+              <ArrowRight className="h-4 w-4 text-neutral-400" />
+            </button>
+          )}
 
           <p className="mt-6 text-center text-[11px] text-neutral-400">
             Admin Portal: Reynaldo (0821-1449-9617) &middot; Hamra (0851-5916-4493)

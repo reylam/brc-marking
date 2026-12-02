@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Clock,
   Crown,
+  Lock,
   LogIn,
   Medal,
   Search,
@@ -207,6 +208,61 @@ export const PublicLeaderboardView: React.FC<PublicLeaderboardViewProps> = ({
   };
 
   if (!activeCat) return null;
+
+  if (!settings.results_published) {
+    return (
+      <div className="min-h-screen bg-[#FAFAFA] text-neutral-900 flex flex-col">
+        <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white/95 backdrop-blur-sm">
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+            <div className="flex items-center gap-3">
+              <img
+                src={logoImg}
+                alt="BRC 2026"
+                className="h-9 w-9 rounded-md object-cover border border-neutral-200"
+              />
+              <div>
+                <p className="text-sm font-semibold leading-tight text-neutral-900">
+                  Leaderboard BRC 2026
+                </p>
+                <p className="text-[11px] text-neutral-500">
+                  Maker Innovation Space, BINUS University
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={onGoLogin}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B1F33] px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-[#14304d]"
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              Masuk Portal
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 flex items-center justify-center px-4 py-12">
+          <div className="w-full max-w-md rounded-2xl border border-neutral-200 bg-white p-8 text-center shadow-xs">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-50 text-amber-700">
+              <Lock className="h-6 w-6" />
+            </div>
+            <h1 className="mt-4 text-lg font-semibold text-neutral-900">
+              Leaderboard Belum Dipublikasikan
+            </h1>
+            <p className="mt-2 text-xs leading-relaxed text-neutral-500">
+              Penjurian babak penyisihan sedang berlangsung. Peringkat dan skor finalis saat ini
+              disembunyikan oleh panitia hingga pengumuman resmi dibuka.
+            </p>
+            <button
+              onClick={onGoLogin}
+              className="mt-6 inline-flex items-center gap-1.5 rounded-lg bg-[#0B1F33] px-4 py-2 text-xs font-medium text-white transition hover:bg-[#14304d]"
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              Kembali ke Halaman Login
+            </button>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#FAFAFA] text-neutral-900">

@@ -368,6 +368,7 @@ export default function App() {
       <LoginView
         accounts={data.accounts}
         teams={data.teams}
+        resultsPublished={data.settings.results_published}
         onLogin={handleLogin}
         onOpenLeaderboard={openLeaderboard}
       />
