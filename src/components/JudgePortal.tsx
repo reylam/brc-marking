@@ -728,12 +728,17 @@ export const JudgePortal: React.FC<JudgePortalProps> = ({
                 {(() => {
                   const activeMeta = parseTeamSubmissionMeta(activeTeam.committee_notes);
                   const isNotSubmitted = activeMeta.status_karya?.toLowerCase().includes('belum');
-                  const suratUrl = extractFirstUrl(activeMeta.surat_pernyataan);
-                  const supportingDocRaw = activeTeam.supporting_doc_url || activeMeta.dokumen_pendukung || '';
-                  const dokUrl = extractFirstUrl(supportingDocRaw);
-                  const dokHasExtraText =
-                    supportingDocRaw &&
-                    supportingDocRaw.trim() !== dokUrl;
+                  const supportingDocRaw = (activeTeam.supporting_doc_url || activeMeta.dokumen_pendukung || '').trim();
+                  const isPlaceholderDoc = /^(?:-|---|—|\.|tidak ada|n\/a)$/i.test(supportingDocRaw);
+                  const supportingDoc = isPlaceholderDoc ? '' : supportingDocRaw;
+                  const dokUrl =
+                    extractFirstUrl(supportingDoc) ||
+                    (/^[a-z0-9.-]+\.[a-z]{2,}(\/\S*)?$/i.test(supportingDoc) ? `https://${supportingDoc}` : null);
+                  const dokHasExtraText = Boolean(
+                    supportingDoc &&
+                      supportingDoc !== dokUrl &&
+                      `https://${supportingDoc}` !== dokUrl
+                  );
 
                   return (
                     <div className="space-y-3 border-b border-neutral-200 pb-5">
@@ -826,28 +831,16 @@ export const JudgePortal: React.FC<JudgePortalProps> = ({
                             </span>
                           )}
 
-                          {suratUrl && (
-                            <a
-                              href={suratUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs font-medium text-neutral-700 transition hover:border-neutral-300 hover:bg-neutral-100"
-                            >
-                              <FileText className="h-3.5 w-3.5 text-neutral-500" />
-                              Surat Pernyataan
-                              <ExternalLink className="h-3 w-3 text-neutral-400" />
-                            </a>
-                          )}
-
                           {dokUrl && (
                             <a
                               href={dokUrl}
                               target="_blank"
                               rel="noreferrer"
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs font-medium text-neutral-700 transition hover:border-neutral-300 hover:bg-neutral-100"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-medium text-neutral-800 transition hover:border-neutral-400 hover:bg-neutral-50"
                             >
-                              <ExternalLink className="h-3.5 w-3.5 text-neutral-500" />
+                              <FileText className="h-3.5 w-3.5 text-[#0B1F33]" />
                               Dokumen Pendukung
+                              <ExternalLink className="h-3 w-3 text-neutral-400" />
                             </a>
                           )}
                         </div>
@@ -857,7 +850,7 @@ export const JudgePortal: React.FC<JudgePortalProps> = ({
                         <div className="rounded-lg border border-sky-200 bg-sky-50/60 px-3.5 py-2 text-xs text-sky-900">
                           <span className="font-semibold">Dokumen Pendukung: </span>
                           <span className="whitespace-pre-line break-words">
-                            {supportingDocRaw}
+                            {supportingDoc}
                           </span>
                         </div>
                       )}
