@@ -61,6 +61,29 @@ export async function loadPortalData(): Promise<PortalData> {
     settingsMap.set(row.key, row.value);
   }
 
+const CANONICAL_JUDGE_NAMES: Record<string, string> = {
+  'acc-ibnu': 'Muhammad Ibnu Sina, S.T., M.Pd',
+  'acc-samson': 'Samson Nduru, S.Kom., M.Kom.',
+  'acc-septian': 'Septian Reza Saputra, S.Kom.',
+  'acc-hansel': 'Hansel Mitchell Tumanggor',
+  'acc-marcel': 'Marcel Saputra, S.T., MBA',
+  'acc-bakti': 'Bakti Amirul Jabar, S.Si., M.Kom.',
+  'acc-rinda': 'Dr. Rinda Hedwig, S.Kom., M.T.',
+  'acc-erna': 'Erna Fransisca Angela Sihotang, S.Stat., M.Kom.',
+  'acc-ilman': 'Ilman Mursyidan, S.Pd., M.Kom.',
+  'acc-edo': 'Eduardus Michael Gunawan, B.E.',
+};
+
+  const accounts = ((accRes.data || []) as PortalAccount[]).map((acc) => ({
+    ...acc,
+    full_name: CANONICAL_JUDGE_NAMES[acc.id] || acc.full_name,
+  }));
+
+  const judges = ((judgeRes.data || []) as Judge[]).map((j) => ({
+    ...j,
+    name: (j.account_id && CANONICAL_JUDGE_NAMES[j.account_id]) || j.name,
+  }));
+
   const activeTeams = ((teamRes.data || []) as Team[]).filter((t) => {
     if (!t.committee_notes) return true;
     try {
@@ -73,8 +96,8 @@ export async function loadPortalData(): Promise<PortalData> {
 
   return {
     categories: (catRes.data || []) as Category[],
-    accounts: (accRes.data || []) as PortalAccount[],
-    judges: (judgeRes.data || []) as Judge[],
+    accounts,
+    judges,
     teams: activeTeams,
     onlineScores: (scoreRes.data || []) as OnlineScore[],
     arenaResults: (arenaRes.data || []) as ArenaResult[],

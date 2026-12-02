@@ -48,7 +48,7 @@ def clean_val(v) -> str:
     return s
 
 
-def api_request(method: str, path: str, payload=None, extra_headers=None):
+def api_request(method: str, path: str, payload=None, extra_headers=None, retries: int = 3):
     url = f"{SUPABASE_URL}/rest/v1/{path}"
     headers = {
         "apikey": SUPABASE_KEY,
@@ -60,61 +60,64 @@ def api_request(method: str, path: str, payload=None, extra_headers=None):
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")
         headers["Content-Type"] = "application/json"
-    req = urllib.request.Request(url, data=data, method=method, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            raw = resp.read().decode("utf-8")
-            return resp.status, json.loads(raw) if raw else None
-    except urllib.error.HTTPError as e:
-        err = e.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"HTTP {e.code} {method} {path}: {err}")
+    for attempt in range(1, retries + 1):
+        req = urllib.request.Request(url, data=data, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                raw = resp.read().decode("utf-8")
+                return resp.status, json.loads(raw) if raw else None
+        except urllib.error.HTTPError as e:
+            err = e.read().decode("utf-8", errors="replace")
+            raise RuntimeError(f"HTTP {e.code} {method} {path}: {err}")
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            if attempt == retries:
+                raise
+            import time
+            time.sleep(1.5 * attempt)
 
 
 def load_sheet_teams(xlsx_path: str):
     wb = openpyxl.load_workbook(xlsx_path, data_only=True)
     sheet_teams = []
 
-    ws_cr = wb["Rekap Karya - Creative Robot"]
-    for r in range(1, ws_cr.max_row + 1):
-        tid = clean_val(ws_cr.cell(r, 1).value)
-        if not tid.startswith(("SD-", "SMP-", "SMA-")):
-            continue
-        cat = "ci-sd" if tid.startswith("SD-") else ("ci-smp" if tid.startswith("SMP-") else "ci-sma")
-        sheet_teams.append(
-            {
-                "id": tid,
-                "category_id": cat,
-                "team_name": clean_val(ws_cr.cell(r, 2).value),
-                "project_title": clean_val(ws_cr.cell(r, 3).value),
-                "doc_url": clean_val(ws_cr.cell(r, 4).value),
-                "surat_pernyataan": clean_val(ws_cr.cell(r, 5).value),
-                "video_url": clean_val(ws_cr.cell(r, 6).value),
-                "dokumen_pendukung": clean_val(ws_cr.cell(r, 7).value),
-                "status_karya": clean_val(ws_cr.cell(r, 8).value),
-                "group_name": clean_val(ws_cr.cell(r, 9).value),
-            }
-        )
+    def parse_sheet(ws, prefixes, default_cat=None):
+        col_map = {}
+        for r in range(1, ws.max_row + 1):
+            first = clean_val(ws.cell(r, 1).value)
+            if first.lower() == "id team":
+                col_map = {}
+                for c in range(1, ws.max_column + 1):
+                    h = clean_val(ws.cell(r, c).value).lower()
+                    if h:
+                        col_map[h] = c
+                continue
+            if not first.startswith(prefixes) or not col_map:
+                continue
+            cat = default_cat or (
+                "ci-sd" if first.startswith("SD-") else ("ci-smp" if first.startswith("SMP-") else "ci-sma")
+            )
+            def get_col(*names):
+                for n in names:
+                    if n in col_map:
+                        return clean_val(ws.cell(r, col_map[n]).value)
+                return ""
+            sheet_teams.append(
+                {
+                    "id": first,
+                    "category_id": cat,
+                    "team_name": get_col("nama tim"),
+                    "project_title": get_col("judul karya"),
+                    "doc_url": get_col("makalah", "proposal", "full proposal"),
+                    "surat_pernyataan": get_col("surat pernyataan"),
+                    "video_url": get_col("video"),
+                    "dokumen_pendukung": get_col("dokumen pendukung"),
+                    "status_karya": get_col("status karya"),
+                    "group_name": get_col("grup juri"),
+                }
+            )
 
-    ws_ai = wb["Rekap Karya - AIoT"]
-    for r in range(1, ws_ai.max_row + 1):
-        tid = clean_val(ws_ai.cell(r, 1).value)
-        if not tid.startswith("AIOT-"):
-            continue
-        sheet_teams.append(
-            {
-                "id": tid,
-                "category_id": "aiot",
-                "team_name": clean_val(ws_ai.cell(r, 2).value),
-                "project_title": clean_val(ws_ai.cell(r, 3).value),
-                "doc_url": clean_val(ws_ai.cell(r, 4).value),
-                "surat_pernyataan": clean_val(ws_ai.cell(r, 5).value),
-                "video_url": clean_val(ws_ai.cell(r, 6).value),
-                "dokumen_pendukung": clean_val(ws_ai.cell(r, 7).value),
-                "status_karya": clean_val(ws_ai.cell(r, 9).value),
-                "group_name": clean_val(ws_ai.cell(r, 10).value),
-            }
-        )
-
+    parse_sheet(wb["Rekap Karya - Creative Robot"], ("SD-", "SMP-", "SMA-"))
+    parse_sheet(wb["Rekap Karya - AIoT"], ("AIOT-",), default_cat="aiot")
     return sheet_teams
 
 
@@ -174,7 +177,9 @@ def main():
     now_iso = datetime.now(timezone.utc).isoformat()
     active_ids = set()
 
-    # Update all 121 active online teams in Supabase
+    live_by_id = {lt["id"]: lt for lt in live_online}
+    patched_count = 0
+    # Update all active online teams in Supabase (skip unchanged rows for speed)
     for st in sheet_teams:
         tid = st["id"]
         active_ids.add(tid)
@@ -186,6 +191,7 @@ def main():
             notes_obj["surat_pernyataan"] = st["surat_pernyataan"]
         if st["dokumen_pendukung"]:
             notes_obj["dokumen_pendukung"] = st["dokumen_pendukung"]
+        notes_str = json.dumps(notes_obj, ensure_ascii=False)
 
         update_payload = {
             "team_name": st["team_name"],
@@ -203,12 +209,17 @@ def main():
             "submitted_at": now_iso if st["status_karya"].lower() == "sudah" else None,
             "is_disqualified": False,
             "disqualified_reason": "",
-            "committee_notes": json.dumps(notes_obj, ensure_ascii=False),
+            "committee_notes": notes_str,
             "sort_order": sort_num,
         }
+        cur = live_by_id.get(tid)
+        check_keys = ("team_name", "group_name", "project_title", "doc_url", "video_url", "committee_notes", "is_disqualified", "sort_order")
+        if cur and all(cur.get(k) == update_payload.get(k) for k in check_keys):
+            continue
         api_request("PATCH", f"teams?id=eq.{urllib.parse.quote(tid)}", update_payload)
+        patched_count += 1
 
-    print(f"Updated {len(active_ids)} active online teams in Supabase.")
+    print(f"Synced {len(active_ids)} active online teams ({patched_count} updated in Supabase).")
 
     # Archive any leftover unused online team slots not in the 121-team sheet
     leftover_ids = [lt["id"] for lt in live_online if lt["id"] not in active_ids]

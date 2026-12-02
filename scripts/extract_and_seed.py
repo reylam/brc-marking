@@ -143,7 +143,7 @@ CATEGORIES = [
 PORTAL_ACCOUNTS = [
     {'id': 'acc-reynaldo', 'username': 'reynaldo', 'access_pin': gen_password('ADM'), 'full_name': 'Reynaldo', 'role': 'admin', 'affiliation': 'Panitia BRC 2026 (MIS BINUS)', 'phone': '0821-1449-9617', 'active': True},
     {'id': 'acc-hamra', 'username': 'hamra', 'access_pin': gen_password('ADM'), 'full_name': 'Hamra', 'role': 'admin', 'affiliation': 'Panitia BRC 2026 (MIS BINUS)', 'phone': '0851-5916-4493', 'active': True},
-    {'id': 'acc-ibnu', 'username': 'ibnu', 'access_pin': gen_password('JRI'), 'full_name': 'Muhammad Ibnu Rusdi, S.Pd.', 'role': 'judge', 'affiliation': 'TBOTICS', 'phone': '', 'active': True},
+    {'id': 'acc-ibnu', 'username': 'ibnu', 'access_pin': gen_password('JRI'), 'full_name': 'Muhammad Ibnu Sina, S.T., M.Pd', 'role': 'judge', 'affiliation': 'TBOTICS', 'phone': '', 'active': True},
     {'id': 'acc-samson', 'username': 'samson', 'access_pin': gen_password('JRI'), 'full_name': 'Samson Nduru, S.Kom., M.Kom.', 'role': 'judge', 'affiliation': '★ Binus', 'phone': '', 'active': True},
     {'id': 'acc-hansel', 'username': 'hansel', 'access_pin': gen_password('JRI'), 'full_name': 'Hansel Mitchell Tumanggor', 'role': 'judge', 'affiliation': 'Dewan Juri Eksternal', 'phone': '', 'active': True},
     {'id': 'acc-septian', 'username': 'septian', 'access_pin': gen_password('JRI'), 'full_name': 'Septian Reza Saputra, S.Kom.', 'role': 'judge', 'affiliation': 'Dewan Juri Eksternal', 'phone': '', 'active': True},
@@ -159,14 +159,14 @@ PORTAL_ACCOUNTS = [
 
 JUDGES = [
     # CI-SD (3 judges in Grup SD)
-    {'id': 'sd-ibnu', 'account_id': 'acc-ibnu', 'category_id': 'ci-sd', 'judge_code': 'Juri A', 'name': 'Muhammad Ibnu Rusdi, S.Pd.', 'round': 'online', 'confirmation_status': 'Acc', 'sort_order': 1},
+    {'id': 'sd-ibnu', 'account_id': 'acc-ibnu', 'category_id': 'ci-sd', 'judge_code': 'Juri A', 'name': 'Muhammad Ibnu Sina, S.T., M.Pd', 'round': 'online', 'confirmation_status': 'Acc', 'sort_order': 1},
     {'id': 'sd-samson', 'account_id': 'acc-samson', 'category_id': 'ci-sd', 'judge_code': 'Juri B', 'name': 'Samson Nduru, S.Kom., M.Kom. ★', 'round': 'online', 'confirmation_status': 'Acc', 'sort_order': 2},
     {'id': 'sd-hansel', 'account_id': 'acc-hansel', 'category_id': 'ci-sd', 'judge_code': 'Juri C', 'name': 'Hansel Mitchell Tumanggor', 'round': 'online', 'confirmation_status': 'Acc', 'sort_order': 3},
 
     # CI-SMP (4 judges across SMP-1, SMP-2, SMP-3)
     {'id': 'smp-septian', 'account_id': 'acc-septian', 'category_id': 'ci-smp', 'judge_code': 'Juri A', 'name': 'Septian Reza Saputra, S.Kom.', 'round': 'online', 'confirmation_status': 'Acc', 'sort_order': 1},
     {'id': 'smp-samson', 'account_id': 'acc-samson', 'category_id': 'ci-smp', 'judge_code': 'Juri B', 'name': 'Samson Nduru, S.Kom., M.Kom. ★', 'round': 'online', 'confirmation_status': 'Acc', 'sort_order': 2},
-    {'id': 'smp-ibnu', 'account_id': 'acc-ibnu', 'category_id': 'ci-smp', 'judge_code': 'Juri C', 'name': 'Muhammad Ibnu Rusdi, S.Pd.', 'round': 'online', 'confirmation_status': 'Acc', 'sort_order': 3},
+    {'id': 'smp-ibnu', 'account_id': 'acc-ibnu', 'category_id': 'ci-smp', 'judge_code': 'Juri C', 'name': 'Muhammad Ibnu Sina, S.T., M.Pd', 'round': 'online', 'confirmation_status': 'Acc', 'sort_order': 3},
     {'id': 'smp-hansel', 'account_id': 'acc-hansel', 'category_id': 'ci-smp', 'judge_code': 'Juri D', 'name': 'Hansel Mitchell Tumanggor', 'round': 'online', 'confirmation_status': 'Acc', 'sort_order': 4},
 
     # CI-SMA (6 judges across SMA-1, SMA-2, SMA-3, SMA-4)
@@ -184,7 +184,7 @@ JUDGES = [
     {'id': 'aiot-edo', 'account_id': 'acc-edo', 'category_id': 'aiot', 'judge_code': 'Juri D', 'name': 'Eduardus Michael Gunawan, B.E.', 'round': 'online', 'confirmation_status': 'Acc', 'sort_order': 4},
 
     # Final Offline (60%)
-    {'id': 'final-sd-ibnu', 'account_id': 'acc-ibnu', 'category_id': 'ci-sd', 'judge_code': 'Juri A', 'name': 'Muhammad Ibnu Rusdi, S.Pd.', 'round': 'final', 'confirmation_status': 'Acc', 'sort_order': 1},
+    {'id': 'final-sd-ibnu', 'account_id': 'acc-ibnu', 'category_id': 'ci-sd', 'judge_code': 'Juri A', 'name': 'Muhammad Ibnu Sina, S.T., M.Pd', 'round': 'final', 'confirmation_status': 'Acc', 'sort_order': 1},
     {'id': 'final-sd-tbotics', 'account_id': 'acc-tbotics', 'category_id': 'ci-sd', 'judge_code': 'Juri B', 'name': 'TBOTICS', 'round': 'final', 'confirmation_status': 'Pending', 'sort_order': 2},
     {'id': 'final-smp-marcel', 'account_id': 'acc-marcel', 'category_id': 'ci-smp', 'judge_code': 'Juri A', 'name': 'Marcel Saputra, S.T., MBA ★★', 'round': 'final', 'confirmation_status': 'To be Confirmed', 'sort_order': 1},
     {'id': 'final-sma-rinda', 'account_id': 'acc-rinda', 'category_id': 'ci-sma', 'judge_code': 'Juri A', 'name': 'Dr. Rinda Hedwig, S.Kom., M.T. ★★', 'round': 'final', 'confirmation_status': 'Acc', 'sort_order': 1},
