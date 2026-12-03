@@ -13,7 +13,14 @@ SHEET_URL = (
     "https://docs.google.com/spreadsheets/d/"
     "1jKHUllGtXKQBP9YmGA3pRcsBYIyOF8CKOdM4vqjUbFY/export?format=xlsx"
 )
-SUPABASE_URL = os.environ.get("SUPABASE_URL", "https://kgkicilbdyqqrbizrrww.supabase.co")
+if os.path.exists(".env"):
+    for _line in open(".env", encoding="utf-8"):
+        _line = _line.strip()
+        if "=" in _line and not _line.startswith("#"):
+            _k, _v = _line.split("=", 1)
+            os.environ.setdefault(_k.strip(), _v.strip())
+
+SUPABASE_URL = os.environ.get("SUPABASE_URL", os.environ.get("VITE_SUPABASE_URL", "https://kgkicilbdyqqrbizrrww.supabase.co"))
 SUPABASE_KEY = os.environ.get(
     "SUPABASE_SECRET_KEY",
     os.environ.get("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_Cz98uoWj2WaPodfmoonXgg_3RlV-Fr7"),
@@ -25,10 +32,15 @@ GROUP_JUDGES = {
     "SMP-G1B": ["smp-septian", "smp-ahmad", "smp-ibnu"],
     "SMP-G2": ["smp-septian", "smp-ahmad", "smp-hansel"],
     "SMP-G3": ["smp-septian", "smp-ibnu", "smp-hansel"],
+    "SMA-G1A": ["sma-marcel", "sma-imam", "sma-faisal"],
     "SMA-G1": ["sma-marcel", "sma-gabriel", "sma-faisal"],
+    "SMA-G2A": ["sma-marcel", "sma-bakti", "sma-imam"],
     "SMA-G2": ["sma-marcel", "sma-bakti", "sma-faisal"],
+    "SMA-G2B": ["sma-imam", "sma-bakti", "sma-faisal"],
     "SMA-G3": ["sma-marcel", "sma-ilman", "sma-gabriel"],
+    "SMA-G4A": ["sma-bakti", "sma-imam", "sma-edo"],
     "SMA-G4": ["sma-bakti", "sma-ilman", "sma-edo"],
+    "SMA-G4C": ["sma-imam", "sma-marcel", "sma-edo"],
     "SMA-G4B": ["sma-bakti", "sma-marcel", "sma-edo"],
     "AIOT-G1": ["aiot-rinda", "aiot-erna", "aiot-ilman"],
     "AIOT-G2": ["aiot-rinda", "aiot-erna", "aiot-edo"],
@@ -215,7 +227,10 @@ def main():
             notes_obj["surat_pernyataan"] = st["surat_pernyataan"]
         if st["dokumen_pendukung"]:
             notes_obj["dokumen_pendukung"] = st["dokumen_pendukung"]
-        if cur and cur.get("committee_notes"):
+        is_late = (st["status_karya"] or "").strip().lower() == "telat"
+        if is_late:
+            notes_obj["late_submission"] = True
+        elif cur and cur.get("committee_notes"):
             try:
                 if json.loads(cur["committee_notes"]).get("late_submission"):
                     notes_obj["late_submission"] = True
@@ -236,7 +251,7 @@ def main():
             "project_title": st["project_title"],
             "doc_url": st["doc_url"],
             "video_url": st["video_url"],
-            "submitted_at": now_iso if st["status_karya"].lower() == "sudah" else None,
+            "submitted_at": now_iso if st["status_karya"].lower() in ("sudah", "telat") else None,
             "is_disqualified": False,
             "disqualified_reason": "",
             "committee_notes": notes_str,

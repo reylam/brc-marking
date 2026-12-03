@@ -75,6 +75,7 @@ const CANONICAL_JUDGE_NAMES: Record<string, string> = {
   'acc-ahmad': 'Judge 11',
   'acc-faisal': 'Mohammad Faisal Riftiarrasyid, S.Kom., M.Kom.',
   'acc-gabriel': 'Gabriel Asael Tarigan, S.Kom., M.Kom.',
+  'acc-imam': 'Imam Pamuji, S.T.',
 };
 
   const accounts = ((accRes.data || []) as PortalAccount[]).map((acc) => ({

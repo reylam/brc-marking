@@ -1,11 +1,12 @@
--- Add 3 new online judges (Update 3 Des 2026: J11 Judge 11, J12 Mohammad Faisal, J13 Gabriel Asael)
+-- Add 4 new online judges (Update 3 Des 2026: J11 Judge 11, J12 Mohammad Faisal, J13 Gabriel Asael, J14 Imam Pamuji)
 -- Run in Supabase SQL Editor, then run: python scripts/sync_from_sheet.py
 
 INSERT INTO public.portal_accounts (id, username, access_pin, full_name, role, affiliation, active, phone)
 VALUES
   ('acc-ahmad',   'ahmad',   'JRI-7kPm-4vRx!', 'Judge 11',                                       'judge', '★ Binus',              true, ''),
   ('acc-faisal',  'faisal',  'JRI-9nQt-6wBz@', 'Mohammad Faisal Riftiarrasyid, S.Kom., M.Kom.',  'judge', '★ Binus',              true, ''),
-  ('acc-gabriel', 'gabriel', 'JRI-3mCy-8hKd#', 'Gabriel Asael Tarigan, S.Kom., M.Kom.',          'judge', 'Dewan Juri Eksternal', true, '')
+  ('acc-gabriel', 'gabriel', 'JRI-3mCy-8hKd#', 'Gabriel Asael Tarigan, S.Kom., M.Kom.',          'judge', 'Dewan Juri Eksternal', true, ''),
+  ('acc-imam',    'imam',    'JRI-5pLk-2vTn$', 'Imam Pamuji, S.T.',                              'judge', 'Dewan Juri Eksternal', true, '')
 ON CONFLICT (id) DO UPDATE SET
   username    = EXCLUDED.username,
   full_name   = EXCLUDED.full_name,
@@ -16,7 +17,8 @@ INSERT INTO public.judges (id, account_id, category_id, judge_code, name, round,
 VALUES
   ('smp-ahmad',   'acc-ahmad',   'ci-smp', 'Juri E', 'Judge 11',                                      'online', 'Acc', 5),
   ('sma-faisal',  'acc-faisal',  'ci-sma', 'Juri G', 'Mohammad Faisal Riftiarrasyid, S.Kom., M.Kom.', 'online', 'Acc', 7),
-  ('sma-gabriel', 'acc-gabriel', 'ci-sma', 'Juri H', 'Gabriel Asael Tarigan, S.Kom., M.Kom.',         'online', 'Acc', 8)
+  ('sma-gabriel', 'acc-gabriel', 'ci-sma', 'Juri H', 'Gabriel Asael Tarigan, S.Kom., M.Kom.',         'online', 'Acc', 8),
+  ('sma-imam',    'acc-imam',    'ci-sma', 'Juri I', 'Imam Pamuji, S.T.',                             'online', 'Acc', 9)
 ON CONFLICT (id) DO UPDATE SET
   account_id          = EXCLUDED.account_id,
   category_id         = EXCLUDED.category_id,
