@@ -60,6 +60,7 @@ interface TeamSubmissionMeta {
   status_karya?: string;
   surat_pernyataan?: string;
   dokumen_pendukung?: string;
+  late_submission?: boolean;
 }
 
 function parseTeamSubmissionMeta(notes?: string): TeamSubmissionMeta {
@@ -681,6 +682,11 @@ export const JudgePortal: React.FC<JudgePortalProps> = ({
                         <span className="truncate text-xs font-medium text-neutral-900">
                           {team.team_name}
                         </span>
+                        {meta.late_submission && (
+                          <span className="shrink-0 rounded bg-rose-100 px-1 py-0.5 text-[9px] font-semibold text-rose-700">
+                            Telat
+                          </span>
+                        )}
                       </div>
                       <p className="mt-0.5 truncate text-[11px] text-neutral-400">
                         {notSubmittedYet
@@ -755,6 +761,11 @@ export const JudgePortal: React.FC<JudgePortalProps> = ({
                             {isNotSubmitted && (
                               <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
                                 Belum Mengumpulkan Karya
+                              </span>
+                            )}
+                            {activeMeta.late_submission && (
+                              <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
+                                Telat Mengumpulkan
                               </span>
                             )}
                             {existingScore?.status === 'submitted' ? (

@@ -27,6 +27,7 @@ import {
   getRubric,
   GROUP_PANEL_DEFINITIONS,
   isComplianceFlagged,
+  isLateSubmission,
   JUDGE_UNIVERSAL_CODES,
 } from '../lib/rubrics';
 import {
@@ -1245,6 +1246,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                     Kepatuhan
                                   </span>
                                 )}
+                                {isLateSubmission(r.team.committee_notes) && (
+                                  <span
+                                    title="Tim terlambat mengumpulkan karya"
+                                    className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700"
+                                  >
+                                    Telat
+                                  </span>
+                                )}
                               </div>
                               <p className="text-[11px] text-neutral-400">{r.team.institution}</p>
                             </button>
@@ -1443,7 +1452,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               {t.team_code}
                             </td>
                             <td className="px-3 py-2.5">
-                              <div className="font-medium text-neutral-900">{t.team_name}</div>
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-medium text-neutral-900">{t.team_name}</span>
+                                {isLateSubmission(t.committee_notes) && (
+                                  <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">
+                                    Telat
+                                  </span>
+                                )}
+                              </div>
                               <div className="text-[11px] text-neutral-400">{t.institution}</div>
                             </td>
                             <td className="px-3 py-2.5">
@@ -1908,6 +1924,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     >
                       {detailCatRow.status}
                       {detailCatRow.rank ? ` · #${detailCatRow.rank}` : ''}
+                    </span>
+                  )}
+                  {isLateSubmission(detailTeam.committee_notes) && (
+                    <span className="rounded bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
+                      Telat Mengumpulkan
                     </span>
                   )}
                 </div>

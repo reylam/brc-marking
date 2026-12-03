@@ -209,11 +209,18 @@ def main():
         sort_num = int(tid.split("-")[1])
         meta = meta_by_new_id.get(tid)
 
+        cur = live_by_id.get(tid)
         notes_obj = {"status_karya": st["status_karya"] or "Sudah"}
         if st["surat_pernyataan"]:
             notes_obj["surat_pernyataan"] = st["surat_pernyataan"]
         if st["dokumen_pendukung"]:
             notes_obj["dokumen_pendukung"] = st["dokumen_pendukung"]
+        if cur and cur.get("committee_notes"):
+            try:
+                if json.loads(cur["committee_notes"]).get("late_submission"):
+                    notes_obj["late_submission"] = True
+            except Exception:
+                pass
         notes_str = json.dumps(notes_obj, ensure_ascii=False)
 
         update_payload = {
@@ -237,7 +244,6 @@ def main():
         }
         if has_supporting_col:
             update_payload["supporting_doc_url"] = st["dokumen_pendukung"]
-        cur = live_by_id.get(tid)
         check_keys = ("team_name", "group_name", "project_title", "doc_url", "video_url", "committee_notes", "is_disqualified", "sort_order") + (("supporting_doc_url",) if has_supporting_col else ())
         if cur and all(cur.get(k) == update_payload.get(k) for k in check_keys):
             continue

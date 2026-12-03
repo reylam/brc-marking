@@ -211,6 +211,15 @@ export function isComplianceFlagged(status: string | null | undefined): boolean 
   return !s.startsWith('sesuai');
 }
 
+export function isLateSubmission(committeeNotes: string | null | undefined): boolean {
+  if (!committeeNotes) return false;
+  try {
+    return Boolean(JSON.parse(committeeNotes)?.late_submission);
+  } catch {
+    return false;
+  }
+}
+
 export const JUDGE_UNIVERSAL_CODES: Record<string, string> = {
   'acc-ibnu': 'J01',
   'acc-samson': 'J02',
