@@ -460,7 +460,7 @@ export const JudgePortal: React.FC<JudgePortalProps> = ({
             {/* Live Deadline Countdown */}
             <span className="hidden md:inline-flex items-center gap-1.5 rounded-md border border-neutral-200 bg-neutral-50 px-2.5 py-1.5 font-mono text-[11px] text-neutral-600">
               <Clock className="h-3.5 w-3.5 text-[#0B1F33]" />
-              4 Des 17.00 WIB ({countdown})
+              4 Des 19.00 WIB ({countdown})
             </span>
 
             {myOnlineAssignments.length > 0 && myArenaAssignments.length > 0 && (

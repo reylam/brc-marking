@@ -570,7 +570,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     }
     const lines = [
       '*PEMBAGIAN GRUP PANEL DEWAN JURI BRC 2026 (3 JURI PER GRUP)*',
-      'Batas Akhir Penjurian: 4 Des 2026 pukul 17.00 WIB | Pengumuman 15 Finalis: 4 Des 2026 pukul 20.00 WIB',
+      'Batas Akhir Penjurian: 4 Des 2026 pukul 19.00 WIB | Pengumuman 15 Finalis: 4 Des 2026 pukul 20.00 WIB',
       ...groupLines,
       '\n*Beban Total per Dewan Juri (3 Hari):*',
       ...judgeWorkloadByPerson.map(
@@ -784,7 +784,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     Publikasikan Pengumuman 15 Finalis ke Portal Peserta
                   </p>
                   <p className="text-xs text-neutral-500">
-                    Batas akhir penjurian: <b>4 Des 2026 pukul 17.00 WIB</b> &middot; Jadwal publikasi resmi: <b>4 Des 2026 pukul 20.00 WIB</b>.
+                    Batas akhir penjurian: <b>4 Des 2026 pukul 19.00 WIB</b> &middot; Jadwal publikasi resmi: <b>4 Des 2026 pukul 20.00 WIB</b>.
                   </p>
                 </div>
                 <button
@@ -889,7 +889,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <div className="overflow-x-auto rounded-xl border border-neutral-200 bg-white">
                 <div className="border-b border-neutral-100 px-5 py-3.5">
                   <h2 className="text-sm font-semibold text-neutral-900">
-                    Ringkasan Beban Kerja per Orang (Lintas Kategori, Batas Akhir 4 Des 2026 · 17.00 WIB)
+                    Ringkasan Beban Kerja per Orang (Lintas Kategori, Batas Akhir 4 Des 2026 · 19.00 WIB)
                   </h2>
                 </div>
                 <table className="w-full text-left text-xs">
@@ -1080,7 +1080,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                 >
                                   <option value={1}>Hari 1</option>
                                   <option value={2}>Hari 2</option>
-                                  <option value={3}>Hari 3 (maks 4 Des 17.00)</option>
+                                  <option value={3}>Hari 3 (maks 4 Des 19.00)</option>
                                 </select>
                               </td>
                             </tr>
@@ -1584,7 +1584,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         })
                         .join(', ');
                       const jCode = JUDGE_UNIVERSAL_CODES[acc.id];
-                      const msg = `Akses Portal Penjurian BRC 2026\nNama: ${acc.full_name}\nRole: ${acc.role === 'admin' ? 'Panitia' : `Dewan Juri${jCode ? ` (${jCode})` : ''}`}\nUsername: ${acc.username}\nPassword: ${acc.access_pin}\nBatas akhir penjurian: 4 Des 2026 pukul 17.00 WIB`;
+                      const msg = `Akses Portal Penjurian BRC 2026\nNama: ${acc.full_name}\nRole: ${acc.role === 'admin' ? 'Panitia' : `Dewan Juri${jCode ? ` (${jCode})` : ''}`}\nUsername: ${acc.username}\nPassword: ${acc.access_pin}\nBatas akhir penjurian: 4 Des 2026 pukul 19.00 WIB`;
                       return (
                         <tr key={acc.id} className="hover:bg-neutral-50/70">
                           <td className="px-4 py-2.5 text-neutral-500">

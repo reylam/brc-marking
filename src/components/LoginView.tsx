@@ -135,7 +135,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
           <div className="mt-4 space-y-3 text-xs">
             <div className="flex items-baseline justify-between border-b border-white/10 pb-2">
               <span className="text-slate-300">Batas Akhir Penjurian Daring</span>
-              <span className="font-mono text-white">4 Des 2026 · 17.00 WIB</span>
+              <span className="font-mono text-white">4 Des 2026 · 19.00 WIB</span>
             </div>
             <div className="flex items-baseline justify-between border-b border-white/10 pb-2">
               <span className="text-slate-300">Pengumuman 15 Tim Finalis</span>
