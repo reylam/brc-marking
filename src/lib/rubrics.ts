@@ -222,6 +222,9 @@ export const JUDGE_UNIVERSAL_CODES: Record<string, string> = {
   'acc-erna': 'J08',
   'acc-ilman': 'J09',
   'acc-edo': 'J10',
+  'acc-ahmad': 'J11',
+  'acc-faisal': 'J12',
+  'acc-gabriel': 'J13',
 };
 
 export const CALIBRATION_SCALE = [
@@ -251,14 +254,16 @@ export const GROUP_PANEL_DEFINITIONS: Record<string, PanelGroupDef[]> = {
   ],
   'ci-smp': [
     { group_name: 'SMP-G1', judge_ids: ['smp-septian', 'smp-samson', 'smp-ibnu'] },
-    { group_name: 'SMP-G2', judge_ids: ['smp-septian', 'smp-samson', 'smp-hansel'] },
+    { group_name: 'SMP-G1B', judge_ids: ['smp-septian', 'smp-ahmad', 'smp-ibnu'] },
+    { group_name: 'SMP-G2', judge_ids: ['smp-septian', 'smp-ahmad', 'smp-hansel'] },
     { group_name: 'SMP-G3', judge_ids: ['smp-septian', 'smp-ibnu', 'smp-hansel'] },
   ],
   'ci-sma': [
-    { group_name: 'SMA-G1', judge_ids: ['sma-marcel', 'sma-bakti', 'sma-rinda'] },
-    { group_name: 'SMA-G2', judge_ids: ['sma-marcel', 'sma-bakti', 'sma-erna'] },
-    { group_name: 'SMA-G3', judge_ids: ['sma-marcel', 'sma-ilman', 'sma-edo'] },
+    { group_name: 'SMA-G1', judge_ids: ['sma-marcel', 'sma-gabriel', 'sma-faisal'] },
+    { group_name: 'SMA-G2', judge_ids: ['sma-marcel', 'sma-bakti', 'sma-faisal'] },
+    { group_name: 'SMA-G3', judge_ids: ['sma-marcel', 'sma-ilman', 'sma-gabriel'] },
     { group_name: 'SMA-G4', judge_ids: ['sma-bakti', 'sma-ilman', 'sma-edo'] },
+    { group_name: 'SMA-G4B', judge_ids: ['sma-bakti', 'sma-marcel', 'sma-edo'] },
   ],
   aiot: [
     { group_name: 'AIOT-G1', judge_ids: ['aiot-rinda', 'aiot-erna', 'aiot-ilman'] },

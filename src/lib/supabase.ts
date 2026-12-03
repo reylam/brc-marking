@@ -72,6 +72,9 @@ const CANONICAL_JUDGE_NAMES: Record<string, string> = {
   'acc-erna': 'Erna Fransisca Angela Sihotang, S.Stat., M.Kom.',
   'acc-ilman': 'Ilman Mursyidan, S.Pd., M.Kom.',
   'acc-edo': 'Eduardus Michael Gunawan, B.E.',
+  'acc-ahmad': 'Ahmad Hamra',
+  'acc-faisal': 'Mohammad Faisal Riftiarrasyid, S.Kom., M.Kom.',
+  'acc-gabriel': 'Gabriel Asael Tarigan, S.Kom., M.Kom.',
 };
 
   const accounts = ((accRes.data || []) as PortalAccount[]).map((acc) => ({

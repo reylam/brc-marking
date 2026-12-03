@@ -22,12 +22,14 @@ SUPABASE_KEY = os.environ.get(
 GROUP_JUDGES = {
     "SD-G1": ["sd-ibnu", "sd-samson", "sd-hansel"],
     "SMP-G1": ["smp-septian", "smp-samson", "smp-ibnu"],
-    "SMP-G2": ["smp-septian", "smp-samson", "smp-hansel"],
+    "SMP-G1B": ["smp-septian", "smp-ahmad", "smp-ibnu"],
+    "SMP-G2": ["smp-septian", "smp-ahmad", "smp-hansel"],
     "SMP-G3": ["smp-septian", "smp-ibnu", "smp-hansel"],
-    "SMA-G1": ["sma-marcel", "sma-bakti", "sma-rinda"],
-    "SMA-G2": ["sma-marcel", "sma-bakti", "sma-erna"],
-    "SMA-G3": ["sma-marcel", "sma-ilman", "sma-edo"],
+    "SMA-G1": ["sma-marcel", "sma-gabriel", "sma-faisal"],
+    "SMA-G2": ["sma-marcel", "sma-bakti", "sma-faisal"],
+    "SMA-G3": ["sma-marcel", "sma-ilman", "sma-gabriel"],
     "SMA-G4": ["sma-bakti", "sma-ilman", "sma-edo"],
+    "SMA-G4B": ["sma-bakti", "sma-marcel", "sma-edo"],
     "AIOT-G1": ["aiot-rinda", "aiot-erna", "aiot-ilman"],
     "AIOT-G2": ["aiot-rinda", "aiot-erna", "aiot-edo"],
 }
@@ -125,7 +127,7 @@ def main():
     xlsx_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "rekap_karya.xlsx"
     )
-    if not os.path.exists(xlsx_path):
+    if len(sys.argv) <= 1 or not os.path.exists(xlsx_path):
         print(f"Downloading Google Sheet -> {xlsx_path} ...")
         urllib.request.urlretrieve(SHEET_URL, xlsx_path)
 
@@ -137,18 +139,25 @@ def main():
     print(f"Loaded {len(live_online)} existing online teams from Supabase.")
 
     # Preserve registration metadata (institution, leader, members) by matching team_name
+    seed_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "seed_data.json")
+    seed_online = []
+    if os.path.exists(seed_path):
+        with open(seed_path, encoding="utf-8") as sf:
+            seed_online = [t for t in json.load(sf).get("teams", []) if t.get("category_id") in ONLINE_CATS]
+    meta_pool = live_online + seed_online
+
     used_live = set()
     meta_by_new_id = {}
 
     # Pass 1: exact normalized name match within same category
     for st in sheet_teams:
         sn = norm(st["team_name"])
-        for lt in live_online:
-            if lt["id"] in used_live or lt["category_id"] != st["category_id"]:
+        for idx, lt in enumerate(meta_pool):
+            if idx in used_live or lt["category_id"] != st["category_id"]:
                 continue
             if norm(lt["team_name"]) == sn:
                 meta_by_new_id[st["id"]] = lt
-                used_live.add(lt["id"])
+                used_live.add(idx)
                 break
 
     # Pass 2: fuzzy match >= 0.80 within same category
@@ -157,9 +166,10 @@ def main():
             continue
         sn = norm(st["team_name"])
         best = None
+        best_idx = None
         best_score = 0.0
-        for lt in live_online:
-            if lt["id"] in used_live or lt["category_id"] != st["category_id"]:
+        for idx, lt in enumerate(meta_pool):
+            if idx in used_live or lt["category_id"] != st["category_id"]:
                 continue
             ln = norm(lt["team_name"])
             ratio = SequenceMatcher(None, sn, ln).ratio()
@@ -168,14 +178,26 @@ def main():
             if ratio > best_score:
                 best_score = ratio
                 best = lt
+                best_idx = idx
         if best and best_score >= 0.80:
             meta_by_new_id[st["id"]] = best
-            used_live.add(best["id"])
+            used_live.add(best_idx)
 
     print(f"Matched registration metadata for {len(meta_by_new_id)}/{len(sheet_teams)} teams.")
 
     now_iso = datetime.now(timezone.utc).isoformat()
     active_ids = set()
+
+    # Pre-flight: verify every judge_id in GROUP_JUDGES exists in Supabase BEFORE writing anything
+    _, live_judges = api_request("GET", "judges?select=id&limit=200")
+    live_judge_ids = {j["id"] for j in (live_judges or [])}
+    needed_judges = {jid for st in sheet_teams for jid in GROUP_JUDGES.get(st["group_name"], [])}
+    missing_judges = sorted(needed_judges - live_judge_ids)
+    if missing_judges:
+        raise RuntimeError(
+            f"Aborted BEFORE touching DB: missing judge(s) in Supabase `judges`: {missing_judges}. "
+            "Run supabase/add_3_judges_20261203.sql in Supabase SQL Editor first."
+        )
 
     live_by_id = {lt["id"]: lt for lt in live_online}
     has_supporting_col = bool(live_online and "supporting_doc_url" in live_online[0])
@@ -244,9 +266,9 @@ def main():
         )
     print(f"Archived {len(leftover_ids)} unused online team slots: {leftover_ids}")
 
-    # Rebuild team_allocations from scratch matching Pembagian Grup Juri
-    api_request("DELETE", "team_allocations?assigned_day=gt.0")
-    print("Cleared old team_allocations.")
+    # Zero-downtime diff-based sync of team_allocations (upsert first, then remove obsolete pairs)
+    _, cur_allocs = api_request("GET", "team_allocations?select=team_id,judge_id&limit=1000")
+    cur_pairs = {(a["team_id"], a["judge_id"]) for a in (cur_allocs or [])}
 
     # Group teams by group_name in sorted order for balanced Day 1/2/3 split
     by_group = {}
@@ -283,7 +305,14 @@ def main():
             chunk,
             extra_headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
         )
-    print(f"Inserted {len(allocations)} team_allocations across {len(by_group)} groups.")
+    desired_pairs = {(a["team_id"], a["judge_id"]) for a in allocations}
+    obsolete_pairs = sorted(cur_pairs - desired_pairs)
+    for tid, jid in obsolete_pairs:
+        api_request(
+            "DELETE",
+            f"team_allocations?team_id=eq.{urllib.parse.quote(tid)}&judge_id=eq.{urllib.parse.quote(jid)}",
+        )
+    print(f"Upserted {len(allocations)} team_allocations across {len(by_group)} groups; removed {len(obsolete_pairs)} obsolete slots.")
 
     # Clean up stale 0-score test draft on SD-03 if present
     _, drafts = api_request("GET", "online_scores?status=eq.draft&total_score=eq.0&select=id,team_id,judge_id")
