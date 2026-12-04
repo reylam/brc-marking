@@ -158,7 +158,7 @@ export const ParticipantPortal: React.FC<ParticipantPortalProps> = ({
                       Penjurian Babak Penyisihan Sedang Berlangsung
                     </p>
                     <p className="leading-relaxed">
-                      Batas akhir penjurian oleh Dewan Juri adalah <b>4 Desember 2026 pukul 19.00 WIB</b>.
+                      Batas akhir penjurian oleh Dewan Juri adalah <b>5 Desember 2026 pukul 15.00 WIB</b>.
                       Pengumuman resmi <b>{category.finalist_quota} tim finalis</b> beserta skor dan catatan
                       umpan balik Dewan Juri akan tampil otomatis di halaman ini pada{' '}
                       <b>4 Desember 2026 pukul 20.00 WIB</b>.

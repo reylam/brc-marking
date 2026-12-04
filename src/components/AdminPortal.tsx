@@ -571,7 +571,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     }
     const lines = [
       '*PEMBAGIAN GRUP PANEL DEWAN JURI BRC 2026 (3 JURI PER GRUP)*',
-      'Batas Akhir Penjurian: 4 Des 2026 pukul 19.00 WIB | Pengumuman 15 Finalis: 4 Des 2026 pukul 20.00 WIB',
+      'Batas Akhir Penjurian: 5 Des 2026 pukul 15.00 WIB | Pengumuman 15 Finalis: 4 Des 2026 pukul 20.00 WIB',
       ...groupLines,
       '\n*Beban Total per Dewan Juri (3 Hari):*',
       ...judgeWorkloadByPerson.map(
@@ -785,7 +785,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     Publikasikan Pengumuman 15 Finalis ke Portal Peserta
                   </p>
                   <p className="text-xs text-neutral-500">
-                    Batas akhir penjurian: <b>4 Des 2026 pukul 19.00 WIB</b> &middot; Jadwal publikasi resmi: <b>4 Des 2026 pukul 20.00 WIB</b>.
+                    Batas akhir penjurian: <b>5 Des 2026 pukul 15.00 WIB</b> &middot; Jadwal publikasi resmi: <b>4 Des 2026 pukul 20.00 WIB</b>.
                   </p>
                 </div>
                 <button
@@ -826,12 +826,29 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     <tbody className="divide-y divide-neutral-100">
                       {onlineJudges.map((j) => {
                         const cat = categories.find((c) => c.id === j.category_id);
-                        const allocated = allocations.filter((a) => a.judge_id === j.id).length;
-                        const total = allocated > 0 ? allocated : teams.filter((t) => t.category_id === j.category_id).length;
-                        const done = submittedScores.filter((s) => s.judge_id === j.id).length;
-                        const drafts = onlineScores.filter(
-                          (s) => s.judge_id === j.id && (s.status || 'submitted') === 'draft'
-                        ).length;
+                        const allocTeamIds = new Set(
+                          allocations.filter((a) => a.judge_id === j.id).map((a) => a.team_id)
+                        );
+                        const scopeIds =
+                          allocTeamIds.size > 0
+                            ? allocTeamIds
+                            : new Set(teams.filter((t) => t.category_id === j.category_id).map((t) => t.id));
+                        const total = scopeIds.size;
+                        const done = new Set(
+                          submittedScores
+                            .filter((s) => s.judge_id === j.id && scopeIds.has(s.team_id))
+                            .map((s) => s.team_id)
+                        ).size;
+                        const drafts = new Set(
+                          onlineScores
+                            .filter(
+                              (s) =>
+                                s.judge_id === j.id &&
+                                scopeIds.has(s.team_id) &&
+                                (s.status || 'submitted') === 'draft'
+                            )
+                            .map((s) => s.team_id)
+                        ).size;
                         const pct = total ? Math.min(100, Math.round((done / total) * 100)) : 0;
                         return (
                           <tr key={j.id} className="hover:bg-neutral-50/70">
@@ -890,7 +907,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <div className="overflow-x-auto rounded-xl border border-neutral-200 bg-white">
                 <div className="border-b border-neutral-100 px-5 py-3.5">
                   <h2 className="text-sm font-semibold text-neutral-900">
-                    Ringkasan Beban Kerja per Orang (Lintas Kategori, Batas Akhir 4 Des 2026 · 19.00 WIB)
+                    Ringkasan Beban Kerja per Orang (Lintas Kategori, Batas Akhir 5 Des 2026 · 15.00 WIB)
                   </h2>
                 </div>
                 <table className="w-full text-left text-xs">
@@ -1081,7 +1098,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                 >
                                   <option value={1}>Hari 1</option>
                                   <option value={2}>Hari 2</option>
-                                  <option value={3}>Hari 3 (maks 4 Des 19.00)</option>
+                                  <option value={3}>Hari 3 (maks 5 Des 15.00)</option>
                                 </select>
                               </td>
                             </tr>
@@ -1600,7 +1617,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         })
                         .join(', ');
                       const jCode = JUDGE_UNIVERSAL_CODES[acc.id];
-                      const msg = `Akses Portal Penjurian BRC 2026\nNama: ${acc.full_name}\nRole: ${acc.role === 'admin' ? 'Panitia' : `Dewan Juri${jCode ? ` (${jCode})` : ''}`}\nUsername: ${acc.username}\nPassword: ${acc.access_pin}\nBatas akhir penjurian: 4 Des 2026 pukul 19.00 WIB`;
+                      const msg = `Akses Portal Penjurian BRC 2026\nNama: ${acc.full_name}\nRole: ${acc.role === 'admin' ? 'Panitia' : `Dewan Juri${jCode ? ` (${jCode})` : ''}`}\nUsername: ${acc.username}\nPassword: ${acc.access_pin}\nBatas akhir penjurian: 5 Des 2026 pukul 15.00 WIB`;
                       return (
                         <tr key={acc.id} className="hover:bg-neutral-50/70">
                           <td className="px-4 py-2.5 text-neutral-500">
