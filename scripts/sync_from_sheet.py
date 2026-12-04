@@ -33,17 +33,21 @@ GROUP_JUDGES = {
     "SMP-G2": ["smp-septian", "smp-ahmad", "smp-hansel"],
     "SMP-G3": ["smp-septian", "smp-ibnu", "smp-hansel"],
     "SMA-G1A": ["sma-marcel", "sma-imam", "sma-faisal"],
+    "SMA-G1B": ["sma-marcel", "sma-gabriel", "sma-imam"],
     "SMA-G1": ["sma-marcel", "sma-gabriel", "sma-faisal"],
     "SMA-G2A": ["sma-marcel", "sma-bakti", "sma-imam"],
     "SMA-G2": ["sma-marcel", "sma-bakti", "sma-faisal"],
-    "SMA-G2B": ["sma-imam", "sma-bakti", "sma-faisal"],
     "SMA-G3": ["sma-marcel", "sma-ilman", "sma-gabriel"],
-    "SMA-G4A": ["sma-bakti", "sma-imam", "sma-edo"],
-    "SMA-G4": ["sma-bakti", "sma-ilman", "sma-edo"],
-    "SMA-G4C": ["sma-imam", "sma-marcel", "sma-edo"],
+    "SMA-G3B": ["sma-marcel", "sma-ilman", "sma-imam"],
     "SMA-G4B": ["sma-bakti", "sma-marcel", "sma-edo"],
+    "SMA-G4": ["sma-bakti", "sma-ilman", "sma-edo"],
+    "SMA-G4A": ["sma-bakti", "sma-imam", "sma-edo"],
+    "SMA-G4C": ["sma-ilman", "sma-marcel", "sma-edo"],
+    "SMA-G4D": ["sma-bakti", "sma-marcel", "sma-imam"],
     "AIOT-G1": ["aiot-rinda", "aiot-erna", "aiot-ilman"],
+    "AIOT-G1B": ["aiot-erna", "aiot-ilman", "aiot-edo"],
     "AIOT-G2": ["aiot-rinda", "aiot-erna", "aiot-edo"],
+    "AIOT-G2B": ["aiot-erna", "aiot-ilman", "aiot-edo"],
 }
 
 ONLINE_CATS = {"ci-sd", "ci-smp", "ci-sma", "aiot"}
@@ -334,12 +338,6 @@ def main():
             f"team_allocations?team_id=eq.{urllib.parse.quote(tid)}&judge_id=eq.{urllib.parse.quote(jid)}",
         )
     print(f"Upserted {len(allocations)} team_allocations across {len(by_group)} groups; removed {len(obsolete_pairs)} obsolete slots.")
-
-    # Clean up stale 0-score test draft on SD-03 if present
-    _, drafts = api_request("GET", "online_scores?status=eq.draft&total_score=eq.0&select=id,team_id,judge_id")
-    for d in drafts or []:
-        api_request("DELETE", f"online_scores?id=eq.{d['id']}")
-        print(f"Deleted stale 0-score draft: {d}")
 
     print("SYNC COMPLETE!")
 
