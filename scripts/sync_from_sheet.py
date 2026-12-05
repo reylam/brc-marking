@@ -27,8 +27,8 @@ SUPABASE_KEY = os.environ.get(
 )
 
 GROUP_JUDGES = {
-    "SD-G1": ["sd-ibnu", "sd-samson", "sd-hansel"],
-    "SMP-G1": ["smp-septian", "smp-samson", "smp-ibnu"],
+    "SD-G1": ["sd-ibnu", "sd-ahmad", "sd-hansel"],
+    "SMP-G1": ["smp-septian", "smp-ahmad", "smp-ibnu"],
     "SMP-G1B": ["smp-septian", "smp-ahmad", "smp-ibnu"],
     "SMP-G2": ["smp-septian", "smp-ahmad", "smp-hansel"],
     "SMP-G3": ["smp-septian", "smp-ibnu", "smp-hansel"],

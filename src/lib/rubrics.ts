@@ -260,10 +260,10 @@ export interface PanelGroupDef {
 
 export const GROUP_PANEL_DEFINITIONS: Record<string, PanelGroupDef[]> = {
   'ci-sd': [
-    { group_name: 'SD-G1', judge_ids: ['sd-ibnu', 'sd-samson', 'sd-hansel'] },
+    { group_name: 'SD-G1', judge_ids: ['sd-ibnu', 'sd-ahmad', 'sd-hansel'] },
   ],
   'ci-smp': [
-    { group_name: 'SMP-G1', judge_ids: ['smp-septian', 'smp-samson', 'smp-ibnu'] },
+    { group_name: 'SMP-G1', judge_ids: ['smp-septian', 'smp-ahmad', 'smp-ibnu'] },
     { group_name: 'SMP-G1B', judge_ids: ['smp-septian', 'smp-ahmad', 'smp-ibnu'] },
     { group_name: 'SMP-G2', judge_ids: ['smp-septian', 'smp-ahmad', 'smp-hansel'] },
     { group_name: 'SMP-G3', judge_ids: ['smp-septian', 'smp-ibnu', 'smp-hansel'] },
