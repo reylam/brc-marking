@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import logoImg from '../assets/logo.jpg';
 import { JudgingProgressCard } from './JudgingProgressCard';
+import { AnnouncementCountdown } from './AnnouncementCountdown';
 import { getCalibrationLabel, getRubric } from '../lib/rubrics';
 import { assignRanks, keyCriterionOf, onlySubmitted, round2 } from '../lib/scoring';
 import type { Category, Judge, OnlineScore, PortalSettings, Team, TeamAllocation } from '../types';
@@ -253,6 +254,8 @@ export const PublicLeaderboardView: React.FC<PublicLeaderboardViewProps> = ({
               </p>
             </div>
           </div>
+
+          <AnnouncementCountdown />
 
           <JudgingProgressCard
             categories={categories}
