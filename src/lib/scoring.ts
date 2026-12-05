@@ -15,6 +15,7 @@ export const CALIBRATION_THRESHOLD = 20;
 /** Juri dengan jumlah penilaian valid di bawah ini ditandai "sampel kecil" (z kurang stabil). */
 export const MIN_JUDGE_SAMPLE = 5;
 const SD_EPSILON = 1e-9;
+const RANK_EPSILON = 1e-9;
 
 export type ScoreMethod = 'raw' | 'zscore';
 
@@ -69,7 +70,9 @@ export interface RankableFields {
 export function compareRankable(a: RankableFields, b: RankableFields): number {
   const sa = a.rankValue ?? -Infinity;
   const sb = b.rankValue ?? -Infinity;
-  if (sb !== sa) return sb > sa ? 1 : -1;
+  // Nilai yang sama secara matematis (beda hanya karena galat floating point) dianggap seri,
+  // sehingga tie-breaker resmi yang menentukan, bukan sisa pembulatan komputer.
+  if (Math.abs(sb - sa) > RANK_EPSILON || !Number.isFinite(sb - sa)) return sb > sa ? 1 : -1;
   const ka = a.keyAvg ?? -1;
   const kb = b.keyAvg ?? -1;
   if (kb !== ka) return kb - ka;

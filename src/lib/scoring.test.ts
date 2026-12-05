@@ -301,6 +301,19 @@ describe('Ranking, konversi tampilan & tie-breaker', () => {
     expect(r.rows.map((x) => [x.team.id, x.rank])).toEqual([['T2', 1], ['T1', 2], ['T3', 3]]);
   });
 
+  it('rata-rata yang sama secara matematis tetap seri walau beda galat floating point -> tie-breaker resmi', () => {
+    // Kasus nyata SMP-01 vs SMP-35: 79 + 75.65 + 81.05 = 89.4 + 79.15 + 67.15 = 235.70
+    const T = [team('T1', 1), team('T2', 2)];
+    const allocs = fullPanel(T, ['A', 'B', 'C']);
+    const scores = [
+      score('T1', 'A', 79, 'submitted', 70), score('T1', 'B', 75.65, 'submitted', 70), score('T1', 'C', 81.05, 'submitted', 70),
+      score('T2', 'A', 89.4, 'submitted', 80), score('T2', 'B', 79.15, 'submitted', 80), score('T2', 'C', 67.15, 'submitted', 80),
+    ];
+    const r = run(T, scores, allocs, 'raw', 2);
+    expect(r.rows[0].team.id).toBe('T2'); // kriteria bobot terbesar lebih tinggi
+    expect(r.rows.map((x) => x.rank)).toEqual([1, 2]);
+  });
+
   it('seri identik di semua kriteria mendapat peringkat sama', () => {
     const T = [team('T1', 1), team('T2', 2)];
     const r = run(T, [score('T1', 'A', 80), score('T2', 'A', 80)], fullPanel(T, ['A']), 'raw');
