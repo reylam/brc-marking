@@ -180,7 +180,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     () => teams.filter((t) => arenaCats.some((c) => c.id === t.category_id)),
     [teams, arenaCats]
   );
-  const onlineJudges = useMemo(() => judges.filter((j) => j.round === 'online'), [judges]);
+  // Only judge slots that are actually in use (have allocated teams or existing scores).
+  // Slots that were fully reassigned (e.g. Samson -> J11, Rinda AIoT -> Imam) are hidden.
+  const onlineJudges = useMemo(() => {
+    const activeIds = new Set<string>([
+      ...allocations.map((a) => a.judge_id),
+      ...onlineScores.map((s) => s.judge_id),
+    ]);
+    return judges.filter((j) => j.round === 'online' && activeIds.has(j.id));
+  }, [judges, allocations, onlineScores]);
 
   const submittedOnlineCount = onlineTeams.filter((t) => t.doc_url && t.video_url).length;
   const scoredOnlineTeamsCount = new Set(submittedScores.map((s) => s.team_id)).size;
@@ -829,10 +837,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         const allocTeamIds = new Set(
                           allocations.filter((a) => a.judge_id === j.id).map((a) => a.team_id)
                         );
-                        const scopeIds =
-                          allocTeamIds.size > 0
-                            ? allocTeamIds
-                            : new Set(teams.filter((t) => t.category_id === j.category_id).map((t) => t.id));
+                        const scopeIds = allocTeamIds;
                         const total = scopeIds.size;
                         const done = new Set(
                           submittedScores
