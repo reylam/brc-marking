@@ -240,31 +240,26 @@ export const PublicLeaderboardView: React.FC<PublicLeaderboardViewProps> = ({
           </div>
         </header>
 
-        <main className="flex-1 flex items-center justify-center px-4 py-12">
-          <div className="w-full max-w-lg rounded-2xl border border-neutral-200 bg-white p-8 text-center shadow-xs">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-50 text-amber-700">
-              <Lock className="h-6 w-6" />
+        <main className="mx-auto w-full max-w-6xl flex-1 space-y-5 px-4 py-6 sm:px-6">
+          <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/60 p-4">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+              <Lock className="h-4 w-4" />
             </div>
-            <h1 className="mt-4 text-lg font-semibold text-neutral-900">
-              Leaderboard Belum Dipublikasikan
-            </h1>
-            <p className="mt-2 text-xs leading-relaxed text-neutral-500">
-              Penjurian babak penyisihan sedang berlangsung. Peringkat dan skor finalis saat ini
-              disembunyikan oleh panitia hingga pengumuman resmi dibuka.
-            </p>
-            <JudgingProgressCard
-              categories={categories}
-              initialAllocations={allocations}
-              initialScores={onlineScores}
-            />
-            <button
-              onClick={onGoLogin}
-              className="mt-6 inline-flex items-center gap-1.5 rounded-lg bg-[#0B1F33] px-4 py-2 text-xs font-medium text-white transition hover:bg-[#14304d]"
-            >
-              <LogIn className="h-3.5 w-3.5" />
-              Kembali ke Halaman Login
-            </button>
+            <div>
+              <h1 className="text-sm font-semibold text-neutral-900">Leaderboard Belum Dipublikasikan</h1>
+              <p className="mt-0.5 text-xs leading-relaxed text-neutral-600">
+                Penjurian babak penyisihan sedang berlangsung. Peringkat dan skor disembunyikan hingga
+                pengumuman resmi. Sementara itu, pantau status penilaian setiap tim di bawah ini.
+              </p>
+            </div>
           </div>
+
+          <JudgingProgressCard
+            categories={categories}
+            teams={teams}
+            initialAllocations={allocations}
+            initialScores={onlineScores}
+          />
         </main>
       </div>
     );
