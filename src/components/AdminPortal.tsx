@@ -31,14 +31,14 @@ import {
   JUDGE_UNIVERSAL_CODES,
 } from '../lib/rubrics';
 import {
-  assignRanks,
   CALIBRATION_THRESHOLD,
-  computeCategoryRows,
-  keyCriterionOf,
+  computeCategoryRanking,
+  finalCombinedScore,
   onlySubmitted,
-  resolveStatus,
   round2,
+  SCORE_METHOD_LABEL,
   STATUS_STYLE,
+  type ScoreMethod,
   type TeamStatus,
 } from '../lib/scoring';
 import type {
@@ -85,6 +85,7 @@ interface AdminPortalProps {
     key: 'results_published' | 'submission_open' | 'round_locked',
     nextVal: boolean
   ) => Promise<void>;
+  onSetScoreMethod: (method: ScoreMethod) => Promise<void>;
   onLogout: () => void;
 }
 
@@ -137,6 +138,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   onSaveArena,
   onReassignGroup,
   onToggleSetting,
+  onSetScoreMethod,
   onLogout,
 }) => {
   const [section, setSection] = useState<AdminSection>('overview');
@@ -150,7 +152,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [rekapCatId, setRekapCatId] = useState(onlineCats[0]?.id || 'ci-sd');
   const [rekapSearch, setRekapSearch] = useState('');
   const [rekapFilter, setRekapFilter] = useState<'all' | 'top10' | 'calibrate'>('all');
-  const [scoreMode, setScoreMode] = useState<'raw' | 'zscore'>('raw');
+  const scoreMode: ScoreMethod = settings.score_method;
+  const [methodConfirm, setMethodConfirm] = useState<ScoreMethod | null>(null);
   const [finalDrafts, setFinalDrafts] = useState<Record<string, string>>({});
 
   const [filesCatId, setFilesCatId] = useState(onlineCats[0]?.id || 'ci-sd');
@@ -244,30 +247,29 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     [onlineJudges, activeRekapCat]
   );
 
-  // Per-judge statistics across their pool (for Z-Score normalization)
+  // Satu sumber perhitungan (lib/scoring): sama persis dengan Portal Peserta & Leaderboard publik.
+  const activeRanking = useMemo(
+    () =>
+      activeRekapCat
+        ? computeCategoryRanking(activeRekapCat, teams, onlineScores, allocations, scoreMode)
+        : null,
+    [activeRekapCat, teams, onlineScores, allocations, scoreMode]
+  );
+
+  // Statistik distribusi per juri (penilaian valid saja) untuk transparansi Z-Score
   const judgeStatsMap = useMemo(() => {
-    const byJudge = new Map<string, number[]>();
-    for (const s of submittedScores) {
-      if (s.category_id === activeRekapCat?.id) {
-        const arr = byJudge.get(s.judge_id) || [];
-        arr.push(Number(s.total_score));
-        byJudge.set(s.judge_id, arr);
-      }
-    }
-    const stats = new Map<string, { n: number; mean: number; std: number }>();
-    for (const [jid, vals] of byJudge.entries()) {
-      const n = vals.length;
-      const mean = vals.reduce((a, b) => a + b, 0) / n;
-      const variance = n > 1 ? vals.reduce((a, v) => a + (v - mean) ** 2, 0) / n : 0;
-      const std = Math.sqrt(variance);
-      stats.set(jid, {
-        n,
-        mean: Math.round(mean * 100) / 100,
-        std: Math.round(std * 100) / 100,
+    const stats = new Map<string, { n: number; mean: number; std: number; lowSample: boolean; normalizable: boolean }>();
+    for (const st of activeRanking?.judgeStats.values() || []) {
+      stats.set(st.judgeId, {
+        n: st.n,
+        mean: round2(st.mean),
+        std: round2(st.sd),
+        lowSample: st.lowSample,
+        normalizable: st.normalizable,
       });
     }
     return stats;
-  }, [submittedScores, activeRekapCat?.id]);
+  }, [activeRanking]);
 
   type RekapRow = {
     team: Team;
@@ -280,105 +282,47 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     keyAvg: number | null;
     spread: number | null;
     judgeCount: number;
+    expectedJudges: number;
     draftCount: number;
     complianceFlagged: boolean;
     rank: number | null;
     status: TeamStatus;
     finalTotal: number | null;
     finalRank: number | null;
+    isFinalist: boolean;
   };
 
   const leaderboardRows = useMemo<RekapRow[]>(() => {
-    if (!activeRekapCat) return [];
-    const keyCrit = keyCriterionOf(activeRekapCat.rubric_type);
-    const catTeams = teams.filter((t) => t.category_id === activeRekapCat.id);
-    const scoreIndex = new Map<string, OnlineScore>();
-    const allCatRawVals: number[] = [];
-    for (const s of onlineScores) {
-      if (s.category_id !== activeRekapCat.id) continue;
-      scoreIndex.set(`${s.team_id}__${s.judge_id}`, s);
-      if ((s.status || 'submitted') === 'submitted') allCatRawVals.push(Number(s.total_score));
-    }
-    const catMean =
-      allCatRawVals.length > 0 ? allCatRawVals.reduce((a, b) => a + b, 0) / allCatRawVals.length : 75;
-    const catStd =
-      allCatRawVals.length > 1
-        ? Math.sqrt(allCatRawVals.reduce((a, v) => a + (v - catMean) ** 2, 0) / allCatRawVals.length)
-        : 10;
-
-    const rows: RekapRow[] = catTeams.map((team) => {
+    if (!activeRanking) return [];
+    const rows: RekapRow[] = activeRanking.rows.map((r) => {
       const perJudge: Record<string, number | null> = {};
       const perJudgeState: Record<string, 'draft' | 'submitted' | null> = {};
-      const vals: number[] = [];
-      const zVals: number[] = [];
-      const keyVals: number[] = [];
-      let draftCount = 0;
-      let complianceFlagged = false;
       for (const j of activeRekapJudges) {
-        const s = scoreIndex.get(`${team.id}__${j.id}`);
-        if (!s) {
-          perJudge[j.id] = null;
-          perJudgeState[j.id] = null;
-          continue;
-        }
-        if (isComplianceFlagged(s.compliance_status)) complianceFlagged = true;
-        const st = s.status || 'submitted';
-        perJudgeState[j.id] = st;
-        perJudge[j.id] = Number(s.total_score);
-        if (st !== 'submitted') {
-          draftCount += 1;
-          continue;
-        }
-        const v = Number(s.total_score);
-        vals.push(v);
-        const kv = Number(s.criteria_scores?.[keyCrit]);
-        if (Number.isFinite(kv)) keyVals.push(kv);
-        const js = judgeStatsMap.get(j.id);
-        zVals.push(js && js.std > 0 ? (v - js.mean) / js.std : 0);
+        const s = r.allScores.find((x) => x.judge_id === j.id);
+        perJudge[j.id] = s ? Number(s.total_score) : null;
+        perJudgeState[j.id] = s ? (s.status || 'submitted') : null;
       }
-      const avg = vals.length ? round2(vals.reduce((a, b) => a + b, 0) / vals.length) : null;
-      const avgZ = zVals.length
-        ? Math.round((zVals.reduce((a, b) => a + b, 0) / zVals.length) * 1000) / 1000
-        : null;
-      const zScaled =
-        avgZ !== null ? round2(Math.max(0, Math.min(100, catMean + avgZ * (catStd || 10)))) : null;
-      const score = scoreMode === 'zscore' ? zScaled : avg;
-      const keyAvg = keyVals.length ? round2(keyVals.reduce((a, b) => a + b, 0) / keyVals.length) : null;
-      const spread = vals.length >= 2 ? round2(Math.max(...vals) - Math.min(...vals)) : null;
-      const finalTotal =
-        score !== null && team.final_offline_score !== null && team.final_offline_score !== undefined
-          ? round2(score * 0.4 + Number(team.final_offline_score) * 0.6)
-          : null;
       return {
-        team,
+        team: r.team,
         perJudge,
         perJudgeState,
-        avg,
-        avgZ,
-        zScaled,
-        score,
-        keyAvg,
-        spread,
-        judgeCount: vals.length,
-        draftCount,
-        complianceFlagged,
-        rank: null,
-        status: 'Belum Dinilai',
-        finalTotal,
+        avg: r.rawAvg,
+        avgZ: r.avgZ,
+        zScaled: r.standardized,
+        score: r.score,
+        keyAvg: r.keyAvg,
+        spread: r.spread,
+        judgeCount: r.judgeCount,
+        expectedJudges: r.expectedJudges,
+        draftCount: r.draftCount,
+        complianceFlagged: r.complianceFlagged,
+        rank: r.rank,
+        status: r.status,
+        finalTotal: finalCombinedScore(r.score, r.team.final_offline_score),
         finalRank: null,
+        isFinalist: r.isFinalist,
       };
     });
-
-    assignRanks(rows.filter((r) => r.score !== null && !r.team.is_disqualified));
-    for (const r of rows) {
-      r.status = resolveStatus(
-        Boolean(r.team.is_disqualified),
-        r.judgeCount,
-        r.spread,
-        r.rank,
-        activeRekapCat.finalist_quota
-      );
-    }
 
     const rankedFinal = rows
       .filter((r) => r.finalTotal !== null && !r.team.is_disqualified)
@@ -387,19 +331,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       r.finalRank =
         idx > 0 && r.finalTotal === rankedFinal[idx - 1].finalTotal ? rankedFinal[idx - 1].finalRank : idx + 1;
     });
-
-    return rows.sort((a, b) => {
-      const ad = a.team.is_disqualified ? 1 : 0;
-      const bd = b.team.is_disqualified ? 1 : 0;
-      if (ad !== bd) return ad - bd;
-      return (a.rank ?? 9999) - (b.rank ?? 9999) || a.team.sort_order - b.team.sort_order;
-    });
-  }, [activeRekapCat, teams, onlineScores, activeRekapJudges, judgeStatsMap, scoreMode]);
+    return rows;
+  }, [activeRanking, activeRekapJudges]);
 
   const filteredLeaderboard = useMemo(() => {
     const q = rekapSearch.trim().toLowerCase();
     return leaderboardRows.filter((r) => {
-      if (rekapFilter === 'top10' && r.status !== 'Lolos Final') return false;
+      if (rekapFilter === 'top10' && !r.isFinalist) return false;
       if (
         rekapFilter === 'calibrate' &&
         !((r.spread !== null && r.spread > CALIBRATION_THRESHOLD) || r.complianceFlagged)
@@ -418,11 +356,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const reviewRows = useMemo(() => {
     const out: {
       cat: Category;
-      row: ReturnType<typeof computeCategoryRows>[number];
+      row: ReturnType<typeof computeCategoryRanking>['rows'][number];
       reasons: string[];
     }[] = [];
     for (const cat of onlineCats) {
-      for (const row of computeCategoryRows(cat, teams, onlineScores)) {
+      for (const row of computeCategoryRanking(cat, teams, onlineScores, allocations, scoreMode).rows) {
         const reasons: string[] = [];
         if (row.spread !== null && row.spread > CALIBRATION_THRESHOLD) {
           reasons.push(`Selisih ${row.spread.toFixed(1)} poin`);
@@ -436,7 +374,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       }
     }
     return out;
-  }, [onlineCats, teams, onlineScores, judges]);
+  }, [onlineCats, teams, onlineScores, judges, allocations, scoreMode]);
 
   const reviewOpenCount = reviewRows.filter((r) => !r.row.team.is_disqualified).length;
 
@@ -524,7 +462,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     : [];
   const detailCatRow =
     detailTeam && detailCat
-      ? computeCategoryRows(detailCat, teams, onlineScores).find((r) => r.team.id === detailTeam.id)
+      ? computeCategoryRanking(detailCat, teams, onlineScores, allocations, scoreMode).rows.find(
+          (r) => r.team.id === detailTeam.id
+        )
       : undefined;
 
   const openDetail = (teamId: string) => {
@@ -1124,28 +1064,60 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     Rekapitulasi &amp; Peringkat Penjurian
                   </h1>
                   <p className="mt-0.5 text-xs text-neutral-500">
-                    Hanya nilai berstatus Terkirim yang dihitung. Tie-breaker: rata-rata, lalu kriteria bobot terbesar, lalu selisih terkecil. Klik nama tim untuk detail.
+                    Hanya nilai Terkirim dari juri yang dialokasikan yang dihitung. Metode resmi:{' '}
+                    <b>{SCORE_METHOD_LABEL[scoreMode]}</b>. Tie-breaker:{' '}
+                    {scoreMode === 'zscore' ? 'rata-rata Z' : 'rata-rata'}, lalu kriteria bobot terbesar, lalu
+                    selisih terkecil. Klik nama tim untuk detail.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex rounded-lg border border-neutral-200 bg-neutral-100 p-0.5 text-xs">
-                    <button
-                      onClick={() => setScoreMode('raw')}
-                      className={`rounded-md px-3 py-1.5 font-medium transition ${
-                        scoreMode === 'raw' ? 'bg-white text-neutral-900 shadow-xs' : 'text-neutral-500'
-                      }`}
+                  {methodConfirm ? (
+                    <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+                      <span>
+                        Jadikan <b>{SCORE_METHOD_LABEL[methodConfirm]}</b> metode resmi? Peringkat &amp; finalis di
+                        semua halaman ikut berubah.
+                      </span>
+                      <button
+                        onClick={() => setMethodConfirm(null)}
+                        className="rounded-md border border-neutral-300 bg-white px-2 py-1 font-medium text-neutral-600"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        onClick={async () => {
+                          const m = methodConfirm;
+                          setMethodConfirm(null);
+                          await onSetScoreMethod(m);
+                        }}
+                        className="rounded-md bg-[#0B1F33] px-2.5 py-1 font-medium text-white"
+                      >
+                        Ya, Terapkan
+                      </button>
+                    </div>
+                  ) : (
+                    <div
+                      className="flex rounded-lg border border-neutral-200 bg-neutral-100 p-0.5 text-xs"
+                      title="Metode resmi penentuan peringkat (berlaku di Admin, Portal Peserta, dan Leaderboard)"
                     >
-                      Nilai Mentah
-                    </button>
-                    <button
-                      onClick={() => setScoreMode('zscore')}
-                      className={`rounded-md px-3 py-1.5 font-medium transition ${
-                        scoreMode === 'zscore' ? 'bg-white text-neutral-900 shadow-xs' : 'text-neutral-500'
-                      }`}
-                    >
-                      Normalisasi Z-Score
-                    </button>
-                  </div>
+                      {(['raw', 'zscore'] as const).map((m) => (
+                        <button
+                          key={m}
+                          disabled={settings.results_published}
+                          title={
+                            settings.results_published
+                              ? 'Hasil sudah dipublikasikan. Sembunyikan hasil dulu untuk mengganti metode.'
+                              : undefined
+                          }
+                          onClick={() => m !== scoreMode && setMethodConfirm(m)}
+                          className={`rounded-md px-3 py-1.5 font-medium transition disabled:cursor-not-allowed ${
+                            scoreMode === m ? 'bg-white text-neutral-900 shadow-xs' : 'text-neutral-500'
+                          }`}
+                        >
+                          {m === 'raw' ? 'Nilai Mentah' : 'Normalisasi Z-Score'}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <button
                     onClick={exportRekap}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B1F33] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#14304d]"
@@ -1206,6 +1178,31 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 </div>
               </div>
 
+              {activeRanking && (
+                <div
+                  className={`rounded-xl border px-4 py-3 text-xs ${
+                    activeRanking.isComplete
+                      ? 'border-emerald-200 bg-emerald-50/60 text-emerald-900'
+                      : 'border-amber-200 bg-amber-50/70 text-amber-900'
+                  }`}
+                >
+                  <p className="font-semibold">
+                    {activeRanking.isComplete
+                      ? `Penilaian lengkap: ${activeRanking.completeTeams}/${activeRanking.totalTeams} tim. Peringkat & finalis bersifat resmi.`
+                      : `Penilaian belum lengkap: ${activeRanking.completeTeams}/${activeRanking.totalTeams} tim. Peringkat masih sementara dan finalis belum ditetapkan.`}
+                  </p>
+                  {activeRanking.warnings.filter((w) => !w.includes('belum lengkap dinilai')).length > 0 && (
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px]">
+                      {activeRanking.warnings
+                        .filter((w) => !w.includes('belum lengkap dinilai'))
+                        .map((w) => (
+                          <li key={w}>{w}</li>
+                        ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
               <div className="overflow-x-auto rounded-xl border border-neutral-200 bg-white">
                 <table className="w-full text-left text-xs">
                   <thead>
@@ -1222,7 +1219,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       ))}
                       <th className="px-3 py-3 text-center">Juri</th>
                       <th className="px-3 py-3 text-center">
-                        {scoreMode === 'zscore' ? 'Skor Z-Norm' : 'Rata-Rata'}
+                        {scoreMode === 'zscore' ? 'Final (Z-Norm)' : 'Rata-Rata'}
                       </th>
                       <th className="px-3 py-3 text-center">Selisih</th>
                       <th className="px-3 py-3 text-center">Status</th>
@@ -1237,7 +1234,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         (r.team.final_offline_score !== null && r.team.final_offline_score !== undefined
                           ? String(r.team.final_offline_score)
                           : '');
-                      const isFinalistRow = r.status === 'Lolos Final';
+                      const isFinalistRow = r.isFinalist;
                       return (
                         <tr
                           key={r.team.id}
@@ -1299,7 +1296,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             );
                           })}
                           <td className="px-3 py-2.5 text-center font-mono text-neutral-500">
-                            {r.judgeCount}/3
+                            {r.judgeCount}/{r.expectedJudges || 3}
                           </td>
                           <td className="px-3 py-2.5 text-center font-mono font-semibold tabular-nums text-[#0B1F33]">
                             {r.score !== null ? (
@@ -1307,7 +1304,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                 <span>{r.score.toFixed(2)}</span>
                                 {scoreMode === 'zscore' && r.avgZ !== null && (
                                   <div className="text-[10px] font-normal text-neutral-400">
-                                    z={r.avgZ >= 0 ? `+${r.avgZ.toFixed(2)}` : r.avgZ.toFixed(2)}
+                                    z={r.avgZ >= 0 ? `+${r.avgZ.toFixed(3)}` : r.avgZ.toFixed(3)} · mentah{' '}
+                                    {r.avg?.toFixed(2)}
+                                  </div>
+                                )}
+                                {scoreMode === 'raw' && r.avgZ !== null && (
+                                  <div className="text-[10px] font-normal text-neutral-400">
+                                    z={r.avgZ >= 0 ? `+${r.avgZ.toFixed(3)}` : r.avgZ.toFixed(3)}
                                   </div>
                                 )}
                               </div>
@@ -1335,7 +1338,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             <span
                               className={`inline-block whitespace-nowrap rounded px-2 py-0.5 text-[11px] font-medium ${STATUS_STYLE[r.status]}`}
                             >
-                              {r.status === 'Sebagian' ? `Sebagian (${r.judgeCount}/3)` : r.status}
+                              {r.status === 'Sebagian' ? `Sebagian (${r.judgeCount}/${r.expectedJudges || 3})` : r.status}
                             </span>
                           </td>
                           <td className="px-3 py-2.5 text-center">
@@ -1388,7 +1391,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       >
                         <span className="truncate font-medium text-neutral-700 pr-2">{j.name}</span>
                         <span className="shrink-0 font-mono text-[11px] text-neutral-600">
-                          {st ? `n=${st.n} · μ=${st.mean} · σ=${st.std}` : 'Belum ada nilai'}
+                          {st
+                            ? `n=${st.n} · μ=${st.mean} · σ=${st.std}${
+                                !st.normalizable ? ' · σ=0 (z=0)' : st.lowSample ? ' · sampel kecil' : ''
+                              }`
+                            : 'Belum ada nilai'}
                         </span>
                       </div>
                     );

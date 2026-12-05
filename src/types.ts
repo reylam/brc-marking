@@ -119,6 +119,8 @@ export interface PortalSettings {
   results_published: boolean;
   submission_open: boolean;
   round_locked: boolean;
+  /** Metode resmi penentuan Final Score & peringkat babak penyisihan online. */
+  score_method: 'raw' | 'zscore';
 }
 
 export interface RubricCriterion {

@@ -127,6 +127,7 @@ const CANONICAL_JUDGE_NAMES: Record<string, string> = {
       results_published: settingsMap.get('results_published') === 'true',
       submission_open: settingsMap.get('submission_open') === 'true',
       round_locked: settingsMap.get('round_locked') === 'true',
+      score_method: settingsMap.get('score_method') === 'zscore' ? 'zscore' : 'raw',
     },
   };
 }

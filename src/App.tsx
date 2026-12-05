@@ -289,6 +289,29 @@ export default function App() {
     }
   };
 
+  const handleSetScoreMethod = async (method: 'raw' | 'zscore') => {
+    try {
+      await savePortalSetting('score_method', method);
+      setData((prev) =>
+        prev ? { ...prev, settings: { ...prev.settings, score_method: method } } : prev
+      );
+      void logAudit(
+        'UBAH_METODE_NILAI',
+        'setting',
+        'score_method',
+        `score_method = ${method} (${method === 'zscore' ? 'Normalisasi Z-Score per juri' : 'Rata-rata nilai mentah'})`
+      );
+      notify(
+        'ok',
+        method === 'zscore'
+          ? 'Metode resmi: Normalisasi Z-Score. Peringkat di semua halaman diperbarui.'
+          : 'Metode resmi: Rata-rata nilai mentah. Peringkat di semua halaman diperbarui.'
+      );
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Gagal mengubah metode penilaian');
+    }
+  };
+
   const handleReassignGroup = async (
     teamId: string,
     categoryId: string,
@@ -393,6 +416,7 @@ export default function App() {
         onSaveArena={handleSaveArena}
         onReassignGroup={handleReassignGroup}
         onToggleSetting={handleToggleSetting}
+        onSetScoreMethod={handleSetScoreMethod}
         onLogout={handleLogout}
       />
     );
@@ -422,6 +446,7 @@ export default function App() {
           category={cat}
           allCategoryTeams={data.teams.filter((t) => t.category_id === cat.id)}
           allCategoryScores={data.onlineScores.filter((s) => s.category_id === cat.id)}
+          allCategoryAllocations={data.allocations.filter((a) => a.category_id === cat.id)}
           arenaResult={data.arenaResults.find((r) => r.team_id === team.id)}
           settings={data.settings}
           onLogout={handleLogout}

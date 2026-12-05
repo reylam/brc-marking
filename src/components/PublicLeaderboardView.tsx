@@ -19,7 +19,7 @@ import logoImg from '../assets/logo.jpg';
 import { JudgingProgressCard } from './JudgingProgressCard';
 import { AnnouncementCountdown } from './AnnouncementCountdown';
 import { getCalibrationLabel, getRubric } from '../lib/rubrics';
-import { assignRanks, keyCriterionOf, onlySubmitted, round2 } from '../lib/scoring';
+import { computeCategoryRanking, round2 } from '../lib/scoring';
 import type { Category, Judge, OnlineScore, PortalSettings, Team, TeamAllocation } from '../types';
 
 interface PublicLeaderboardViewProps {
@@ -76,44 +76,36 @@ export const PublicLeaderboardView: React.FC<PublicLeaderboardViewProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Satu sumber perhitungan (lib/scoring): identik dengan Rekap Admin & Portal Peserta.
+  const ranking = useMemo(
+    () =>
+      activeCat
+        ? computeCategoryRanking(activeCat, teams, onlineScores, allocations, settings.score_method)
+        : null,
+    [activeCat, teams, onlineScores, allocations, settings.score_method]
+  );
+
+  const categoryComplete = ranking?.isComplete ?? false;
+
   const allRows = useMemo<PublicRow[]>(() => {
-    if (!activeCat) return [];
-    const catTeams = teams.filter((t) => t.category_id === activeCat.id);
+    if (!activeCat || !ranking) return [];
     const judgeMap = new Map(judges.map((j) => [j.id, j]));
-
-    const scoresByTeam = new Map<string, OnlineScore[]>();
-    for (const s of onlineScores) {
-      if (s.category_id === activeCat.id) {
-        const arr = scoresByTeam.get(s.team_id) || [];
-        arr.push(s);
-        scoresByTeam.set(s.team_id, arr);
-      }
-    }
-
     const allocsByTeam = new Map<string, Judge[]>();
     for (const a of allocations) {
-      if (a.category_id === activeCat.id) {
-        const j = judgeMap.get(a.judge_id);
-        if (j) {
-          const arr = allocsByTeam.get(a.team_id) || [];
-          arr.push(j);
-          allocsByTeam.set(a.team_id, arr);
-        }
-      }
+      if (a.category_id !== activeCat.id) continue;
+      const j = judgeMap.get(a.judge_id);
+      if (!j) continue;
+      const arr = allocsByTeam.get(a.team_id) || [];
+      arr.push(j);
+      allocsByTeam.set(a.team_id, arr);
     }
 
-    const rows: PublicRow[] = catTeams.map((team) => {
-      const list = onlySubmitted(scoresByTeam.get(team.id) || []);
-      const assignedJudges = allocsByTeam.get(team.id) || [];
-      const isDisq = Boolean(team.is_disqualified);
-      const totals: number[] = [];
+    return ranking.rows.map((r) => {
+      const list = r.submitted;
+      const assignedJudges = allocsByTeam.get(r.team.id) || [];
       const criteriaSums: Record<string, number> = {};
       const criteriaCounts: Record<string, number> = {};
-      const feedbacks: string[] = [];
-
       for (const s of list) {
-        totals.push(Number(s.total_score));
-        if (s.feedback && s.feedback.trim()) feedbacks.push(s.feedback.trim());
         for (const c of rubric) {
           const v = Number(s.criteria_scores?.[c.key]);
           if (Number.isFinite(v)) {
@@ -122,61 +114,34 @@ export const PublicLeaderboardView: React.FC<PublicLeaderboardViewProps> = ({
           }
         }
       }
-
-      const avgScore =
-        totals.length > 0
-          ? Math.round((totals.reduce((a, b) => a + b, 0) / totals.length) * 100) / 100
-          : null;
-      const weighted40 = avgScore !== null ? Math.round(avgScore * 0.4 * 100) / 100 : null;
       const avgCriteria: Record<string, number> = {};
       for (const c of rubric) {
         if (criteriaCounts[c.key]) {
           avgCriteria[c.key] = Math.round((criteriaSums[c.key] / criteriaCounts[c.key]) * 10) / 10;
         }
       }
-
       const judgeBreakdown = assignedJudges.map((j) => {
         const found = list.find((s) => s.judge_id === j.id);
-        return {
-          judgeName: j.name,
-          score: found ? Number(found.total_score) : null,
-        };
+        return { judgeName: j.name, score: found ? Number(found.total_score) : null };
       });
-
-      const keyCrit = keyCriterionOf(activeCat.rubric_type);
-      const spread = totals.length >= 2 ? round2(Math.max(...totals) - Math.min(...totals)) : null;
-
       return {
-        team,
-        avgScore,
-        weighted40,
-        score: avgScore,
-        keyAvg: avgCriteria[keyCrit] ?? null,
-        spread,
-        rank: null,
-        isFinalist: false,
-        isDisq,
-        judgeCount: list.length,
+        team: r.team,
+        avgScore: r.score,
+        weighted40: r.score !== null ? round2(r.score * 0.4) : null,
+        score: r.score,
+        keyAvg: r.keyAvg,
+        spread: r.spread,
+        rank: r.rank,
+        isFinalist: r.isFinalist,
+        isDisq: Boolean(r.team.is_disqualified),
+        judgeCount: r.judgeCount,
         assignedJudges,
         judgeBreakdown,
         avgCriteria,
-        feedbacks,
+        feedbacks: list.map((s) => (s.feedback || '').trim()).filter(Boolean),
       };
     });
-
-    assignRanks(rows.filter((r) => r.avgScore !== null && !r.isDisq));
-    for (const r of rows) {
-      r.isFinalist = !r.isDisq && r.rank !== null && r.rank <= activeCat.finalist_quota;
-    }
-
-    return rows.sort((a, b) => {
-      if (a.isDisq !== b.isDisq) return a.isDisq ? 1 : -1;
-      if (a.rank !== null && b.rank !== null) return a.rank - b.rank || a.team.sort_order - b.team.sort_order;
-      if (a.rank !== null) return -1;
-      if (b.rank !== null) return 1;
-      return a.team.sort_order - b.team.sort_order;
-    });
-  }, [activeCat, teams, judges, onlineScores, allocations, rubric]);
+  }, [activeCat, ranking, judges, allocations, rubric]);
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -677,7 +642,7 @@ export const PublicLeaderboardView: React.FC<PublicLeaderboardViewProps> = ({
                               </span>
                             ) : row.avgScore !== null ? (
                               <span className="inline-block rounded-full bg-neutral-100 px-2.5 py-0.5 text-[11px] font-medium text-neutral-500">
-                                Belum Lolos
+                                {categoryComplete ? 'Belum Lolos' : 'Sementara'}
                               </span>
                             ) : (
                               <span className="text-[11px] text-neutral-400">Menunggu Nilai</span>
@@ -783,7 +748,9 @@ export const PublicLeaderboardView: React.FC<PublicLeaderboardViewProps> = ({
                       : modalRow.isFinalist
                       ? 'LOLOS FINAL'
                       : modalRow.avgScore !== null
-                      ? 'Belum Lolos'
+                      ? categoryComplete
+                        ? 'Belum Lolos'
+                        : 'Peringkat Sementara'
                       : 'Menunggu Nilai'}
                   </p>
                   <p className="mt-0.5 text-[11px] text-neutral-400">

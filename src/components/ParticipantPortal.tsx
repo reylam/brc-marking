@@ -9,14 +9,15 @@ import {
   Video,
 } from 'lucide-react';
 import logoImg from '../assets/logo.jpg';
-import { computeCategoryRows } from '../lib/scoring';
-import type { ArenaResult, Category, OnlineScore, PortalSettings, Team } from '../types';
+import { computeCategoryRanking } from '../lib/scoring';
+import type { ArenaResult, Category, OnlineScore, PortalSettings, Team, TeamAllocation } from '../types';
 
 interface ParticipantPortalProps {
   team: Team;
   category: Category;
   allCategoryTeams: Team[];
   allCategoryScores: OnlineScore[];
+  allCategoryAllocations: TeamAllocation[];
   arenaResult?: ArenaResult;
   settings: PortalSettings;
   onLogout: () => void;
@@ -27,6 +28,7 @@ export const ParticipantPortal: React.FC<ParticipantPortalProps> = ({
   category,
   allCategoryTeams,
   allCategoryScores,
+  allCategoryAllocations,
   arenaResult,
   settings,
   onLogout,
@@ -35,8 +37,14 @@ export const ParticipantPortal: React.FC<ParticipantPortalProps> = ({
 
   const teamResultSummary = useMemo(() => {
     if (!isOnline) return null;
-    const rows = computeCategoryRows(category, allCategoryTeams, allCategoryScores);
-    const mine = rows.find((r) => r.team.id === team.id);
+    const ranking = computeCategoryRanking(
+      category,
+      allCategoryTeams,
+      allCategoryScores,
+      allCategoryAllocations,
+      settings.score_method
+    );
+    const mine = ranking.rows.find((r) => r.team.id === team.id);
     const feedbacks = (mine?.submitted || [])
       .map((s) => s.feedback)
       .filter((f) => f && f.trim().length > 0);
@@ -44,10 +52,20 @@ export const ParticipantPortal: React.FC<ParticipantPortalProps> = ({
       myAvg: mine?.score ?? null,
       myRank: mine?.rank ?? null,
       isFinalist: Boolean(mine?.isFinalist),
+      categoryComplete: ranking.isComplete,
       isDisq: Boolean(team.is_disqualified),
       feedbacks,
     };
-  }, [isOnline, category, allCategoryTeams, allCategoryScores, team.id, team.is_disqualified]);
+  }, [
+    isOnline,
+    category,
+    allCategoryTeams,
+    allCategoryScores,
+    allCategoryAllocations,
+    settings.score_method,
+    team.id,
+    team.is_disqualified,
+  ]);
 
   return (
     <div className="min-h-screen bg-[#FAFAFA] text-neutral-900">
@@ -200,6 +218,8 @@ export const ParticipantPortal: React.FC<ParticipantPortalProps> = ({
                         ? 'Diskualifikasi'
                         : teamResultSummary.isFinalist
                         ? 'SELAMAT! TIM ANDA LOLOS KE BABAK FINAL'
+                        : teamResultSummary.myAvg !== null && !teamResultSummary.categoryComplete
+                        ? 'Hasil Akhir Kategori Belum Ditetapkan'
                         : teamResultSummary.myAvg !== null
                         ? 'Terima Kasih Telah Berpartisipasi (Belum Lolos Final)'
                         : 'Nilai Belum Tersedia'}
@@ -218,7 +238,9 @@ export const ParticipantPortal: React.FC<ParticipantPortalProps> = ({
                   <div className="grid grid-cols-1 gap-4 rounded-lg border border-neutral-200 bg-white p-4 sm:grid-cols-3">
                     <div>
                       <p className="text-[11px] uppercase tracking-wider text-neutral-400">
-                        Rata-Rata Nilai Penyisihan
+                        {settings.score_method === 'zscore'
+                          ? 'Nilai Penyisihan (Terstandar)'
+                          : 'Rata-Rata Nilai Penyisihan'}
                       </p>
                       <p className="mt-1 font-mono text-xl font-semibold text-[#0B1F33]">
                         {teamResultSummary.myAvg !== null
