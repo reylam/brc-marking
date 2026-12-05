@@ -358,7 +358,7 @@ export const PublicLeaderboardView: React.FC<PublicLeaderboardViewProps> = ({
             ) : (
               <>
                 <Clock className="h-3.5 w-3.5 text-amber-700" />
-                <span>Penjurian s.d. 5 Des 15.00 · Pengumuman 20.00 WIB</span>
+                <span>Pengumuman 5 Des 2026 · 21.00 WIB</span>
               </>
             )}
           </div>

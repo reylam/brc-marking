@@ -146,7 +146,7 @@ export const ParticipantPortal: React.FC<ParticipantPortalProps> = ({
                 </div>
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-neutral-200 bg-neutral-50 px-3 py-1 font-mono text-[11px] font-medium text-neutral-700">
                   <Clock className="h-3.5 w-3.5 text-[#0B1F33]" />
-                  4 Des 2026 · 20.00 WIB
+                  5 Des 2026 · 21.00 WIB
                 </span>
               </div>
 
@@ -158,10 +158,18 @@ export const ParticipantPortal: React.FC<ParticipantPortalProps> = ({
                       Penjurian Babak Penyisihan Sedang Berlangsung
                     </p>
                     <p className="leading-relaxed">
-                      Batas akhir penjurian oleh Dewan Juri adalah <b>5 Desember 2026 pukul 15.00 WIB</b>.
-                      Pengumuman resmi <b>{category.finalist_quota} tim finalis</b> beserta skor dan catatan
-                      umpan balik Dewan Juri akan tampil otomatis di halaman ini pada{' '}
-                      <b>4 Desember 2026 pukul 20.00 WIB</b>.
+                      Pengumuman resmi diundur menjadi <b>Sabtu, 5 Desember 2026 pukul 21.00 WIB</b> agar
+                      seluruh karya dinilai lengkap oleh Dewan Juri. Daftar{' '}
+                      <b>{category.finalist_quota} tim finalis</b> beserta skor dan catatan umpan balik Dewan
+                      Juri akan tampil di halaman ini setelah diumumkan.
+                    </p>
+                    <p className="leading-relaxed">
+                      Sementara itu, status penilaian tim kamu (Sudah / Draf / Belum Dinilai) dapat dipantau
+                      secara real-time di halaman{' '}
+                      <a href="#leaderboard" className="font-medium text-[#0B1F33] underline">
+                        Leaderboard
+                      </a>
+                      .
                     </p>
                   </div>
                 </div>

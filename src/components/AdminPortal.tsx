@@ -579,7 +579,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     }
     const lines = [
       '*PEMBAGIAN GRUP PANEL DEWAN JURI BRC 2026 (3 JURI PER GRUP)*',
-      'Batas Akhir Penjurian: 5 Des 2026 pukul 15.00 WIB | Pengumuman 15 Finalis: 4 Des 2026 pukul 20.00 WIB',
+      'Batas Akhir Penjurian: 5 Des 2026 pukul 15.00 WIB | Pengumuman 15 Finalis: 5 Des 2026 pukul 21.00 WIB',
       ...groupLines,
       '\n*Beban Total per Dewan Juri (3 Hari):*',
       ...judgeWorkloadByPerson.map(
@@ -793,7 +793,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     Publikasikan Pengumuman 15 Finalis ke Portal Peserta
                   </p>
                   <p className="text-xs text-neutral-500">
-                    Batas akhir penjurian: <b>5 Des 2026 pukul 15.00 WIB</b> &middot; Jadwal publikasi resmi: <b>4 Des 2026 pukul 20.00 WIB</b>.
+                    Batas akhir penjurian: <b>5 Des 2026 pukul 15.00 WIB</b> &middot; Jadwal publikasi resmi: <b>5 Des 2026 pukul 21.00 WIB</b>.
                   </p>
                 </div>
                 <button
