@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import logoImg from '../assets/logo.jpg';
+import { JudgingProgressCard } from './JudgingProgressCard';
 import { getCalibrationLabel, getRubric } from '../lib/rubrics';
 import { assignRanks, keyCriterionOf, onlySubmitted, round2 } from '../lib/scoring';
 import type { Category, Judge, OnlineScore, PortalSettings, Team, TeamAllocation } from '../types';
@@ -240,7 +241,7 @@ export const PublicLeaderboardView: React.FC<PublicLeaderboardViewProps> = ({
         </header>
 
         <main className="flex-1 flex items-center justify-center px-4 py-12">
-          <div className="w-full max-w-md rounded-2xl border border-neutral-200 bg-white p-8 text-center shadow-xs">
+          <div className="w-full max-w-lg rounded-2xl border border-neutral-200 bg-white p-8 text-center shadow-xs">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-50 text-amber-700">
               <Lock className="h-6 w-6" />
             </div>
@@ -251,6 +252,11 @@ export const PublicLeaderboardView: React.FC<PublicLeaderboardViewProps> = ({
               Penjurian babak penyisihan sedang berlangsung. Peringkat dan skor finalis saat ini
               disembunyikan oleh panitia hingga pengumuman resmi dibuka.
             </p>
+            <JudgingProgressCard
+              categories={categories}
+              initialAllocations={allocations}
+              initialScores={onlineScores}
+            />
             <button
               onClick={onGoLogin}
               className="mt-6 inline-flex items-center gap-1.5 rounded-lg bg-[#0B1F33] px-4 py-2 text-xs font-medium text-white transition hover:bg-[#14304d]"
