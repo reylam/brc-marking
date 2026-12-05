@@ -284,9 +284,9 @@ export const GROUP_PANEL_DEFINITIONS: Record<string, PanelGroupDef[]> = {
     { group_name: 'SMA-G4D', judge_ids: ['sma-bakti', 'sma-ahmad', 'sma-imam'] },
   ],
   aiot: [
-    { group_name: 'AIOT-G1', judge_ids: ['aiot-rinda', 'aiot-erna', 'aiot-ilman'] },
+    { group_name: 'AIOT-G1', judge_ids: ['aiot-imam', 'aiot-erna', 'aiot-ilman'] },
     { group_name: 'AIOT-G1B', judge_ids: ['aiot-erna', 'aiot-ilman', 'aiot-edo'] },
-    { group_name: 'AIOT-G2', judge_ids: ['aiot-rinda', 'aiot-erna', 'aiot-edo'] },
+    { group_name: 'AIOT-G2', judge_ids: ['aiot-imam', 'aiot-erna', 'aiot-edo'] },
     { group_name: 'AIOT-G2B', judge_ids: ['aiot-erna', 'aiot-ilman', 'aiot-edo'] },
   ],
 };

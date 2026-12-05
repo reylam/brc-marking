@@ -45,9 +45,9 @@ GROUP_JUDGES = {
     "SMA-G4A": ["sma-bakti", "sma-imam", "sma-edo"],
     "SMA-G4C": ["sma-ilman", "sma-ahmad", "sma-edo"],
     "SMA-G4D": ["sma-bakti", "sma-ahmad", "sma-imam"],
-    "AIOT-G1": ["aiot-rinda", "aiot-erna", "aiot-ilman"],
+    "AIOT-G1": ["aiot-imam", "aiot-erna", "aiot-ilman"],
     "AIOT-G1B": ["aiot-erna", "aiot-ilman", "aiot-edo"],
-    "AIOT-G2": ["aiot-rinda", "aiot-erna", "aiot-edo"],
+    "AIOT-G2": ["aiot-imam", "aiot-erna", "aiot-edo"],
     "AIOT-G2B": ["aiot-erna", "aiot-ilman", "aiot-edo"],
 }
 
