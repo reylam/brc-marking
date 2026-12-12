@@ -9,6 +9,7 @@ import { ParticipantPortal } from './components/ParticipantPortal';
 import { PublicLeaderboardView } from './components/PublicLeaderboardView';
 import { isTeamPresent } from './lib/attendance';
 import {
+  fetchAllTeamsAttendance,
   fetchTeamAttendance,
   loadPortalData,
   reassignTeamGroup,
@@ -17,6 +18,7 @@ import {
   savePortalSetting,
   saveTeamUpdate,
   setAdminTeamAttendance,
+  subscribeAttendanceRealtime,
   verifyTeamCheckIn,
   writeAuditLog,
   type PortalData,
@@ -41,6 +43,7 @@ export default function App() {
     window.location.hash === '#leaderboard' ? 'leaderboard' : 'login'
   );
   const [participantView, setParticipantView] = useState<'pass' | 'dashboard'>('pass');
+  const [realtimeConnected, setRealtimeConnected] = useState(false);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
@@ -88,6 +91,90 @@ export default function App() {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  const syncAllAttendance = useCallback(async () => {
+    const rows = await fetchAllTeamsAttendance();
+    if (rows.length === 0) return;
+    const map = new Map(rows.map((r) => [r.team_id, r]));
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            teams: prev.teams.map((t) => {
+              const u = map.get(t.id);
+              if (!u) return t;
+              if (t.is_present === u.is_present && t.checked_in_at === u.checked_in_at) return t;
+              return { ...t, is_present: u.is_present, checked_in_at: u.checked_in_at };
+            }),
+          }
+        : prev
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!session || (session.role !== 'admin' && session.role !== 'participant')) {
+      setRealtimeConnected(false);
+      return;
+    }
+
+    const unsubscribe = subscribeAttendanceRealtime(
+      (ev) => {
+        setData((prev) => {
+          if (!prev) return prev;
+          let changed = false;
+          const nextTeams = prev.teams.map((t) => {
+            if (t.id !== ev.team_id) return t;
+            if (t.is_present === ev.is_present && t.checked_in_at === ev.checked_in_at) return t;
+            changed = true;
+            return { ...t, is_present: ev.is_present, checked_in_at: ev.checked_in_at };
+          });
+          return changed ? { ...prev, teams: nextTeams } : prev;
+        });
+
+        if (session.role === 'participant' && session.teamId === ev.team_id) {
+          setParticipantView('pass');
+          notify(
+            'ok',
+            ev.is_present
+              ? 'Kehadiran tim Anda telah dikonfirmasi secara real-time.'
+              : 'Status kehadiran tim Anda direset oleh panitia.'
+          );
+        } else if (session.role === 'admin' && ev.is_present) {
+          notify('ok', `Check-in baru diterima: tim ${ev.team_id}`);
+        }
+      },
+      (connected) => setRealtimeConnected(connected)
+    );
+
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (session.role === 'admin') {
+        void syncAllAttendance();
+      } else if (session.role === 'participant') {
+        void fetchTeamAttendance(session.teamId).then((fresh) => {
+          if (!fresh) return;
+          setData((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  teams: prev.teams.map((t) =>
+                    t.id === session.teamId
+                      ? { ...t, is_present: fresh.is_present, checked_in_at: fresh.checked_in_at }
+                      : t
+                  ),
+                }
+              : prev
+          );
+        });
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      unsubscribe();
+    };
+  }, [session, notify, syncAllAttendance]);
 
   const handleLogin = (next: AuthSession) => {
     setSession(next);
@@ -501,6 +588,8 @@ export default function App() {
         onToggleSetting={handleToggleSetting}
         onSetScoreMethod={handleSetScoreMethod}
         onSetTeamAttendance={handleAdminSetAttendance}
+        onRefreshAttendance={syncAllAttendance}
+        realtimeConnected={realtimeConnected}
         onLogout={handleLogout}
       />
     );

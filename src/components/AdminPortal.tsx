@@ -89,6 +89,8 @@ interface AdminPortalProps {
   ) => Promise<void>;
   onSetScoreMethod: (method: ScoreMethod) => Promise<void>;
   onSetTeamAttendance: (teamId: string, isPresent: boolean) => Promise<void>;
+  onRefreshAttendance: () => Promise<void>;
+  realtimeConnected: boolean;
   onLogout: () => void;
 }
 
@@ -144,6 +146,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   onToggleSetting,
   onSetScoreMethod,
   onSetTeamAttendance,
+  onRefreshAttendance,
+  realtimeConnected,
   onLogout,
 }) => {
   const [section, setSection] = useState<AdminSection>('overview');
@@ -1941,6 +1945,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               account={account}
               categories={categories}
               teams={teams}
+              realtimeConnected={realtimeConnected}
+              onRefreshAttendance={onRefreshAttendance}
               onSetTeamAttendance={onSetTeamAttendance}
             />
           )}

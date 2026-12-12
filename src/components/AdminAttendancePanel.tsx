@@ -38,6 +38,8 @@ interface AdminAttendancePanelProps {
   account: PortalAccount;
   categories: Category[];
   teams: Team[];
+  realtimeConnected: boolean;
+  onRefreshAttendance: () => Promise<void>;
   onSetTeamAttendance: (teamId: string, isPresent: boolean) => Promise<void>;
 }
 
@@ -45,6 +47,8 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
   account,
   categories,
   teams,
+  realtimeConnected,
+  onRefreshAttendance,
   onSetTeamAttendance,
 }) => {
   const [tokenInfo, setTokenInfo] = useState<VenueTokenInfo | null>(null);
@@ -65,6 +69,26 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
   const [statusFilter, setStatusFilter] = useState<'all' | 'present' | 'absent'>('all');
   const [search, setSearch] = useState('');
   const [busyTeamId, setBusyTeamId] = useState<string | null>(null);
+  const [syncingList, setSyncingList] = useState(false);
+
+  // Safety background sync every 20s while tab is open and visible
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void onRefreshAttendance();
+      }
+    }, 20000);
+    return () => window.clearInterval(id);
+  }, [onRefreshAttendance]);
+
+  const handleManualSync = async () => {
+    setSyncingList(true);
+    try {
+      await onRefreshAttendance();
+    } finally {
+      setSyncingList(false);
+    }
+  };
 
   const catMap = useMemo(() => {
     const m = new Map<string, Category>();
@@ -241,14 +265,48 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-neutral-900">
-          Verifikasi Kehadiran &amp; QR Venue
-        </h1>
-        <p className="mt-0.5 text-xs text-neutral-500">
-          Kelola QR Code resmi meja registrasi, pantau status check-in peserta secara real-time,
-          dan lakukan check-in manual jika diperlukan.
-        </p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight text-neutral-900">
+            Verifikasi Kehadiran &amp; QR Venue
+          </h1>
+          <p className="mt-0.5 text-xs text-neutral-500">
+            Kelola QR Code resmi meja registrasi, pantau status check-in peserta secara real-time,
+            dan lakukan check-in manual jika diperlukan.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold ${
+              realtimeConnected
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                : 'border-neutral-200 bg-neutral-100 text-neutral-600'
+            }`}
+          >
+            <span className="relative flex h-2 w-2">
+              {realtimeConnected && (
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+              )}
+              <span
+                className={`relative inline-flex h-2 w-2 rounded-full ${
+                  realtimeConnected ? 'bg-emerald-500' : 'bg-neutral-400'
+                }`}
+              />
+            </span>
+            {realtimeConnected ? 'Live Realtime' : 'Menyambungkan...'}
+          </span>
+
+          <button
+            type="button"
+            onClick={() => void handleManualSync()}
+            disabled={syncingList}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 transition hover:bg-neutral-50 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${syncingList ? 'animate-spin' : ''}`} />
+            Sinkronkan
+          </button>
+        </div>
       </div>
 
       {/* KPI Strip */}

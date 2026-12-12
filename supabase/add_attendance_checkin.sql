@@ -365,4 +365,18 @@ GRANT EXECUTE ON FUNCTION public.admin_rotate_venue_token(TEXT, TEXT, TEXT, TEXT
 REVOKE ALL ON FUNCTION public.admin_set_team_attendance(TEXT, TEXT, TEXT, BOOLEAN) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.admin_set_team_attendance(TEXT, TEXT, TEXT, BOOLEAN) TO anon, authenticated, service_role;
 
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'teams'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.teams;
+  END IF;
+END;
+$$;
+
 NOTIFY pgrst, 'reload schema';

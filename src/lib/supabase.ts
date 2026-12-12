@@ -429,6 +429,96 @@ export async function fetchTeamAttendance(
   };
 }
 
+export interface AttendanceRealtimeEvent {
+  team_id: string;
+  is_present: boolean;
+  checked_in_at: string | null;
+}
+
+type RealtimeChannel = ReturnType<typeof supabase.channel>;
+let activeAttendanceChannel: RealtimeChannel | null = null;
+
+export async function fetchAllTeamsAttendance(): Promise<AttendanceRealtimeEvent[]> {
+  const { data, error } = await supabase.from('teams').select('*');
+  if (error || !data) return [];
+  return (data as Partial<Team>[]).map((row) => {
+    const fromNotes = extractAttendanceFromNotes(row.committee_notes);
+    return {
+      team_id: String(row.id || ''),
+      is_present: Boolean(row.is_present || fromNotes.is_present),
+      checked_in_at: row.checked_in_at ?? fromNotes.checked_in_at,
+    };
+  });
+}
+
+export async function broadcastAttendanceChange(event: AttendanceRealtimeEvent): Promise<void> {
+  try {
+    if (activeAttendanceChannel) {
+      await activeAttendanceChannel.send({
+        type: 'broadcast',
+        event: 'attendance_changed',
+        payload: event,
+      });
+      return;
+    }
+    const temp = supabase.channel('brc-attendance-live');
+    await temp.send({
+      type: 'broadcast',
+      event: 'attendance_changed',
+      payload: event,
+    });
+    void supabase.removeChannel(temp);
+  } catch {
+    // Non-fatal: DB already persisted; polling/focus sync will catch up
+  }
+}
+
+export function subscribeAttendanceRealtime(
+  onEvent: (event: AttendanceRealtimeEvent) => void,
+  onStatus?: (connected: boolean) => void
+): () => void {
+  const channel = supabase.channel('brc-attendance-live', {
+    config: { broadcast: { self: false } },
+  });
+
+  channel
+    .on('broadcast', { event: 'attendance_changed' }, ({ payload }) => {
+      const p = payload as Partial<AttendanceRealtimeEvent> | undefined;
+      if (!p?.team_id) return;
+      onEvent({
+        team_id: String(p.team_id),
+        is_present: Boolean(p.is_present),
+        checked_in_at: typeof p.checked_in_at === 'string' ? p.checked_in_at : null,
+      });
+    })
+    .on(
+      'postgres_changes',
+      { event: 'UPDATE', schema: 'public', table: 'teams' },
+      (change) => {
+        const row = change.new as Partial<Team> | undefined;
+        if (!row?.id) return;
+        const fromNotes = extractAttendanceFromNotes(row.committee_notes);
+        onEvent({
+          team_id: String(row.id),
+          is_present: Boolean(row.is_present || fromNotes.is_present),
+          checked_in_at: row.checked_in_at ?? fromNotes.checked_in_at,
+        });
+      }
+    )
+    .subscribe((status) => {
+      onStatus?.(status === 'SUBSCRIBED');
+    });
+
+  activeAttendanceChannel = channel;
+
+  return () => {
+    if (activeAttendanceChannel === channel) {
+      activeAttendanceChannel = null;
+    }
+    void supabase.removeChannel(channel);
+  };
+}
+
 export async function verifyTeamCheckIn(teamId: string, token: string): Promise<CheckInResult> {
   const { data, error } = await supabase.rpc('verify_team_checkin', {
     p_team_id: teamId,
@@ -463,12 +553,18 @@ export async function verifyTeamCheckIn(teamId: string, token: string): Promise<
           details: `Verifikasi kehadiran venue via ${cfg.label}`,
         });
       }
-      return {
+      const result = {
         team_id: teamId,
         is_present: true,
         checked_in_at: saved.checked_in_at || new Date().toISOString(),
         already_checked_in: saved.already_checked_in,
       };
+      void broadcastAttendanceChange({
+        team_id: result.team_id,
+        is_present: result.is_present,
+        checked_in_at: result.checked_in_at,
+      });
+      return result;
     }
     throw new Error('Koneksi ke server bermasalah. Periksa jaringan internet Anda lalu coba lagi.');
   }
@@ -484,12 +580,18 @@ export async function verifyTeamCheckIn(teamId: string, token: string): Promise<
     );
   }
 
-  return {
+  const result = {
     team_id: res.team_id,
     is_present: res.is_present,
     checked_in_at: res.checked_in_at,
     already_checked_in: res.already_checked_in,
   };
+  void broadcastAttendanceChange({
+    team_id: result.team_id,
+    is_present: result.is_present,
+    checked_in_at: result.checked_in_at,
+  });
+  return result;
 }
 
 export interface VenueTokenInfo {
@@ -646,11 +748,13 @@ export async function setAdminTeamAttendance(
           ? `Check-in manual oleh panitia untuk ${saved.team_code}`
           : `Status kehadiran direset oleh panitia untuk ${saved.team_code}`,
       });
-      return {
+      const result = {
         team_id: teamId,
         is_present: saved.is_present,
         checked_in_at: saved.checked_in_at,
       };
+      void broadcastAttendanceChange(result);
+      return result;
     }
     throw new Error(error.message);
   }
@@ -661,9 +765,11 @@ export async function setAdminTeamAttendance(
   if (!res || !res.ok) {
     throw new Error(res?.message || 'Gagal memperbarui status kehadiran tim.');
   }
-  return {
+  const result = {
     team_id: res.team_id,
     is_present: res.is_present,
     checked_in_at: res.checked_in_at,
   };
+  void broadcastAttendanceChange(result);
+  return result;
 }
