@@ -11,14 +11,14 @@ const TOKEN_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const DEFAULT_CHECKIN_SCHEDULES: CheckInScheduleConfig = {
   enforce_schedule: true,
   categories: {
-    'sumo-500g': { date: '2026-12-14', start: '07:30', end: '09:00', location: 'Atrium 1', enabled: true },
-    'ci-sd': { date: '2026-12-14', start: '07:30', end: '09:00', location: 'Atrium 1', enabled: true },
-    'sumo-3kg': { date: '2026-12-15', start: '07:30', end: '09:00', location: 'Atrium 1', enabled: true },
-    'ci-smp': { date: '2026-12-15', start: '07:30', end: '09:00', location: 'Atrium 1', enabled: true },
-    soccer: { date: '2026-12-16', start: '07:30', end: '09:00', location: 'Atrium 1', enabled: true },
-    'ci-sma': { date: '2026-12-16', start: '07:30', end: '09:00', location: 'Atrium 1', enabled: true },
-    'line-follower': { date: '2026-12-17', start: '07:00', end: '09:00', location: 'Atrium 1', enabled: true },
-    aiot: { date: '2026-12-17', start: '07:30', end: '09:00', location: 'Atrium 1', enabled: true },
+    'sumo-500g': { date: '2026-12-14', start: '08:00', end: '10:16', location: 'Atrium 1', enabled: true },
+    'ci-sd': { date: '2026-12-14', start: '07:00', end: '09:30', location: 'Atrium 1', enabled: true },
+    'sumo-3kg': { date: '2026-12-15', start: '07:00', end: '09:00', location: 'Atrium 1', enabled: true },
+    'ci-smp': { date: '2026-12-15', start: '07:00', end: '09:30', location: 'Atrium 1', enabled: true },
+    soccer: { date: '2026-12-16', start: '07:00', end: '09:00', location: 'Atrium 1', enabled: true },
+    'ci-sma': { date: '2026-12-16', start: '07:00', end: '09:30', location: 'Atrium 1', enabled: true },
+    'line-follower': { date: '2026-12-17', start: '07:00', end: '08:50', location: 'Atrium 1', enabled: true },
+    aiot: { date: '2026-12-17', start: '07:00', end: '09:30', location: 'Atrium 1', enabled: true },
   },
 };
 

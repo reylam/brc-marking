@@ -99,19 +99,19 @@ describe('attendance helpers', () => {
 
   it('enforces per-category WIB check-in window (before, inside, after, and override)', () => {
     const cfg = DEFAULT_CHECKIN_SCHEDULES;
-    // Sumo 500g: 2026-12-14 07:30-09:00 WIB
-    const before = evaluateCheckInWindow('sumo-500g', cfg, Date.parse('2026-12-14T07:29:59+07:00'));
+    // Sumo 500g: 2026-12-14 08:00-10:16 WIB
+    const before = evaluateCheckInWindow('sumo-500g', cfg, Date.parse('2026-12-14T07:59:59+07:00'));
     expect(before.allowed).toBe(false);
     if (!before.allowed) expect(before.status).toBe('before');
 
-    const atStart = evaluateCheckInWindow('sumo-500g', cfg, Date.parse('2026-12-14T07:30:00+07:00'));
+    const atStart = evaluateCheckInWindow('sumo-500g', cfg, Date.parse('2026-12-14T08:00:00+07:00'));
     expect(atStart.allowed).toBe(true);
     expect(atStart.status).toBe('open');
 
-    const atEnd = evaluateCheckInWindow('sumo-500g', cfg, Date.parse('2026-12-14T09:00:00+07:00'));
+    const atEnd = evaluateCheckInWindow('sumo-500g', cfg, Date.parse('2026-12-14T10:16:00+07:00'));
     expect(atEnd.allowed).toBe(true);
 
-    const after = evaluateCheckInWindow('sumo-500g', cfg, Date.parse('2026-12-14T09:00:01+07:00'));
+    const after = evaluateCheckInWindow('sumo-500g', cfg, Date.parse('2026-12-14T10:16:01+07:00'));
     expect(after.allowed).toBe(false);
     if (!after.allowed) expect(after.status).toBe('after');
 
