@@ -1,8 +1,126 @@
-import type { Team } from '../types';
+import type { CategoryCheckInSlot, CheckInScheduleConfig, Team } from '../types';
 
 export const VENUE_QR_PREFIX = 'BRC2026:VENUE:';
 const TOKEN_PATTERN = /^[A-Z0-9][A-Z0-9_-]{5,63}$/;
 const TOKEN_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+/**
+ * Jadwal registrasi ulang resmi per kategori berdasarkan Jadwal .xlsx (Main Timeline & sheet kategori).
+ * Panitia dapat menyesuaikan jam/tanggal atau menonaktifkan pembatasan di tab Kehadiran & QR.
+ */
+export const DEFAULT_CHECKIN_SCHEDULES: CheckInScheduleConfig = {
+  enforce_schedule: true,
+  categories: {
+    'sumo-500g': { date: '2026-12-14', start: '07:30', end: '09:00', location: 'Atrium 1', enabled: true },
+    'ci-sd': { date: '2026-12-14', start: '07:30', end: '09:00', location: 'Atrium 1', enabled: true },
+    'sumo-3kg': { date: '2026-12-15', start: '07:30', end: '09:00', location: 'Atrium 1', enabled: true },
+    'ci-smp': { date: '2026-12-15', start: '07:30', end: '09:00', location: 'Atrium 1', enabled: true },
+    soccer: { date: '2026-12-16', start: '07:30', end: '09:00', location: 'Atrium 1', enabled: true },
+    'ci-sma': { date: '2026-12-16', start: '07:30', end: '09:00', location: 'Atrium 1', enabled: true },
+    'line-follower': { date: '2026-12-17', start: '07:00', end: '09:00', location: 'Atrium 1', enabled: true },
+    aiot: { date: '2026-12-17', start: '07:30', end: '09:00', location: 'Atrium 1', enabled: true },
+  },
+};
+
+export function normalizeCheckInSchedules(raw?: string | null): CheckInScheduleConfig {
+  const base: CheckInScheduleConfig = {
+    enforce_schedule: DEFAULT_CHECKIN_SCHEDULES.enforce_schedule,
+    categories: { ...DEFAULT_CHECKIN_SCHEDULES.categories },
+  };
+  if (!raw) return base;
+  try {
+    const parsed = JSON.parse(raw) as Partial<CheckInScheduleConfig>;
+    const mergedCats: Record<string, CategoryCheckInSlot> = { ...base.categories };
+    if (parsed.categories && typeof parsed.categories === 'object') {
+      for (const [catId, slot] of Object.entries(parsed.categories)) {
+        if (slot && typeof slot.date === 'string' && typeof slot.start === 'string' && typeof slot.end === 'string') {
+          mergedCats[catId] = {
+            date: slot.date,
+            start: slot.start,
+            end: slot.end,
+            location: typeof slot.location === 'string' ? slot.location : 'Atrium 1',
+            enabled: slot.enabled !== false,
+          };
+        }
+      }
+    }
+    return {
+      enforce_schedule: parsed.enforce_schedule !== false,
+      categories: mergedCats,
+    };
+  } catch {
+    return base;
+  }
+}
+
+export type CheckInWindowStatus =
+  | { allowed: true; status: 'open' | 'unrestricted'; slot: CategoryCheckInSlot | null; closesAtMs: number | null }
+  | {
+      allowed: false;
+      status: 'before' | 'after';
+      slot: CategoryCheckInSlot;
+      opensAtMs: number;
+      closesAtMs: number;
+      message: string;
+    };
+
+export function formatSlotDateId(dateYmd: string): string {
+  const ms = Date.parse(`${dateYmd}T00:00:00+07:00`);
+  if (Number.isNaN(ms)) return dateYmd;
+  return formatWibDate(new Date(ms));
+}
+
+export function formatCountdownDuration(msRemaining: number): string {
+  const totalSec = Math.max(0, Math.floor(msRemaining / 1000));
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (days > 0) return `${days} hari ${pad(hours)}:${pad(mins)}:${pad(secs)}`;
+  return `${pad(hours)}:${pad(mins)}:${pad(secs)}`;
+}
+
+export function evaluateCheckInWindow(
+  categoryId: string,
+  config: CheckInScheduleConfig | undefined,
+  nowMs = Date.now()
+): CheckInWindowStatus {
+  const cfg = config || DEFAULT_CHECKIN_SCHEDULES;
+  const slot = cfg.categories[categoryId] || null;
+  if (!cfg.enforce_schedule || !slot || !slot.enabled) {
+    return { allowed: true, status: 'unrestricted', slot, closesAtMs: null };
+  }
+
+  const opensAtMs = Date.parse(`${slot.date}T${slot.start}:00+07:00`);
+  const closesAtMs = Date.parse(`${slot.date}T${slot.end}:00+07:00`);
+  if (Number.isNaN(opensAtMs) || Number.isNaN(closesAtMs) || closesAtMs <= opensAtMs) {
+    return { allowed: true, status: 'unrestricted', slot, closesAtMs: null };
+  }
+
+  const dateLabel = formatSlotDateId(slot.date);
+  if (nowMs < opensAtMs) {
+    return {
+      allowed: false,
+      status: 'before',
+      slot,
+      opensAtMs,
+      closesAtMs,
+      message: `Registrasi ulang kategori ini belum dibuka. Scan hanya dapat dilakukan pada ${dateLabel} pukul ${slot.start}–${slot.end} WIB.`,
+    };
+  }
+  if (nowMs > closesAtMs) {
+    return {
+      allowed: false,
+      status: 'after',
+      slot,
+      opensAtMs,
+      closesAtMs,
+      message: `Waktu registrasi ulang kategori ini (${dateLabel}, ${slot.start}–${slot.end} WIB) telah berakhir. Silakan hubungi panitia di meja registrasi untuk bantuan check-in manual.`,
+    };
+  }
+  return { allowed: true, status: 'open', slot, closesAtMs };
+}
 
 export function buildVenueQrPayload(token: string): string {
   return `${VENUE_QR_PREFIX}${token.trim().toUpperCase()}`;

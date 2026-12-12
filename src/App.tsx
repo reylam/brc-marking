@@ -10,10 +10,12 @@ import { PublicLeaderboardView } from './components/PublicLeaderboardView';
 import { isTeamPresent } from './lib/attendance';
 import {
   fetchAllTeamsAttendance,
+  fetchCheckInSchedules,
   fetchTeamAttendance,
   loadPortalData,
   reassignTeamGroup,
   saveArenaResult,
+  saveCheckInSchedules,
   saveOnlineScore,
   savePortalSetting,
   saveTeamUpdate,
@@ -23,7 +25,7 @@ import {
   writeAuditLog,
   type PortalData,
 } from './lib/supabase';
-import type { ArenaResult, AuthSession, OnlineScore } from './types';
+import type { ArenaResult, AuthSession, CheckInScheduleConfig, OnlineScore } from './types';
 
 const SESSION_KEY = 'brc2026_auth_session';
 
@@ -143,11 +145,25 @@ export default function App() {
           notify('ok', `Check-in baru diterima: tim ${ev.team_id}`);
         }
       },
-      (connected) => setRealtimeConnected(connected)
+      (connected) => setRealtimeConnected(connected),
+      (nextSchedule) => {
+        setData((prev) =>
+          prev
+            ? { ...prev, settings: { ...prev.settings, checkin_schedules: nextSchedule } }
+            : prev
+        );
+      }
     );
 
     const onVisible = () => {
       if (document.visibilityState !== 'visible') return;
+      void fetchCheckInSchedules().then((freshSched) => {
+        setData((prev) =>
+          prev
+            ? { ...prev, settings: { ...prev.settings, checkin_schedules: freshSched } }
+            : prev
+        );
+      });
       if (session.role === 'admin') {
         void syncAllAttendance();
       } else if (session.role === 'participant') {
@@ -213,8 +229,8 @@ export default function App() {
     }
   };
 
-  const handleParticipantCheckIn = async (teamId: string, token: string) => {
-    const result = await verifyTeamCheckIn(teamId, token);
+  const handleParticipantCheckIn = async (teamId: string, categoryId: string, token: string) => {
+    const result = await verifyTeamCheckIn(teamId, token, categoryId);
     setData((prev) =>
       prev
         ? {
@@ -266,6 +282,30 @@ export default function App() {
       );
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Gagal memperbarui status kehadiran');
+      throw err;
+    }
+  };
+
+  const handleSaveCheckInSchedules = async (next: CheckInScheduleConfig) => {
+    try {
+      const saved = await saveCheckInSchedules(next);
+      setData((prev) =>
+        prev ? { ...prev, settings: { ...prev.settings, checkin_schedules: saved } } : prev
+      );
+      void logAudit(
+        'UBAH_JADWAL_CHECKIN',
+        'setting',
+        'checkin_schedules',
+        `Kunci jadwal: ${saved.enforce_schedule ? 'AKTIF' : 'BEBAS'}`
+      );
+      notify(
+        'ok',
+        saved.enforce_schedule
+          ? 'Jadwal rentang jam scan per kategori tersimpan & aktif.'
+          : 'Pembatasan jam scan dinonaktifkan (mode bebas / testing).'
+      );
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Gagal menyimpan jadwal check-in');
       throw err;
     }
   };
@@ -588,6 +628,7 @@ export default function App() {
         onToggleSetting={handleToggleSetting}
         onSetScoreMethod={handleSetScoreMethod}
         onSetTeamAttendance={handleAdminSetAttendance}
+        onSaveCheckInSchedules={handleSaveCheckInSchedules}
         onRefreshAttendance={syncAllAttendance}
         realtimeConnected={realtimeConnected}
         onLogout={handleLogout}
@@ -619,7 +660,8 @@ export default function App() {
           <AttendanceScanView
             team={team}
             category={cat}
-            onVerifyCheckIn={(token) => handleParticipantCheckIn(team.id, token)}
+            scheduleConfig={data.settings.checkin_schedules}
+            onVerifyCheckIn={(token) => handleParticipantCheckIn(team.id, cat.id, token)}
             onLogout={handleLogout}
           />
         );

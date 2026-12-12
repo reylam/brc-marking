@@ -117,12 +117,34 @@ export interface ArenaResult {
   updated_at?: string;
 }
 
+export interface CategoryCheckInSlot {
+  /** Tanggal registrasi ulang (YYYY-MM-DD, WIB) */
+  date: string;
+  /** Jam mulai scan (HH:mm, WIB) */
+  start: string;
+  /** Jam selesai scan (HH:mm, WIB) */
+  end: string;
+  /** Lokasi meja registrasi */
+  location: string;
+  /** Aktifkan pembatasan jam khusus kategori ini */
+  enabled: boolean;
+}
+
+export interface CheckInScheduleConfig {
+  /** Saklar global panitia: aktifkan/nonaktifkan pembatasan rentang jam scan */
+  enforce_schedule: boolean;
+  /** Peta category_id -> jadwal registrasi ulang */
+  categories: Record<string, CategoryCheckInSlot>;
+}
+
 export interface PortalSettings {
   results_published: boolean;
   submission_open: boolean;
   round_locked: boolean;
   /** Metode resmi penentuan Final Score & peringkat babak penyisihan online. */
   score_method: 'raw' | 'zscore';
+  /** Jadwal rentang jam scan kehadiran per kategori (dari Jadwal.xlsx, bisa diubah panitia). */
+  checkin_schedules: CheckInScheduleConfig;
 }
 
 export interface RubricCriterion {

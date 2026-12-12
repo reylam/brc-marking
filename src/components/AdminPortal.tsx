@@ -46,6 +46,7 @@ import type {
   ArenaResult,
   AuditLog,
   Category,
+  CheckInScheduleConfig,
   Judge,
   OnlineScore,
   PortalAccount,
@@ -89,6 +90,7 @@ interface AdminPortalProps {
   ) => Promise<void>;
   onSetScoreMethod: (method: ScoreMethod) => Promise<void>;
   onSetTeamAttendance: (teamId: string, isPresent: boolean) => Promise<void>;
+  onSaveCheckInSchedules: (next: CheckInScheduleConfig) => Promise<void>;
   onRefreshAttendance: () => Promise<void>;
   realtimeConnected: boolean;
   onLogout: () => void;
@@ -146,6 +148,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   onToggleSetting,
   onSetScoreMethod,
   onSetTeamAttendance,
+  onSaveCheckInSchedules,
   onRefreshAttendance,
   realtimeConnected,
   onLogout,
@@ -1945,8 +1948,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               account={account}
               categories={categories}
               teams={teams}
+              scheduleConfig={settings.checkin_schedules}
               realtimeConnected={realtimeConnected}
               onRefreshAttendance={onRefreshAttendance}
+              onSaveScheduleConfig={onSaveCheckInSchedules}
               onSetTeamAttendance={onSetTeamAttendance}
             />
           )}

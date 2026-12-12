@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildVenueQrPayload,
+  DEFAULT_CHECKIN_SCHEDULES,
+  evaluateCheckInWindow,
   extractAttendanceFromNotes,
+  formatCountdownDuration,
   formatWibDate,
   formatWibTime,
   generateTokenSalt,
@@ -9,6 +12,7 @@ import {
   hashVenueToken,
   isTeamPresent,
   mapCameraError,
+  normalizeCheckInSchedules,
   parseVenueQrPayload,
 } from './attendance';
 
@@ -91,5 +95,44 @@ describe('attendance helpers', () => {
       is_present: false,
       checked_in_at: null,
     });
+  });
+
+  it('enforces per-category WIB check-in window (before, inside, after, and override)', () => {
+    const cfg = DEFAULT_CHECKIN_SCHEDULES;
+    // Sumo 500g: 2026-12-14 07:30-09:00 WIB
+    const before = evaluateCheckInWindow('sumo-500g', cfg, Date.parse('2026-12-14T07:29:59+07:00'));
+    expect(before.allowed).toBe(false);
+    if (!before.allowed) expect(before.status).toBe('before');
+
+    const atStart = evaluateCheckInWindow('sumo-500g', cfg, Date.parse('2026-12-14T07:30:00+07:00'));
+    expect(atStart.allowed).toBe(true);
+    expect(atStart.status).toBe('open');
+
+    const atEnd = evaluateCheckInWindow('sumo-500g', cfg, Date.parse('2026-12-14T09:00:00+07:00'));
+    expect(atEnd.allowed).toBe(true);
+
+    const after = evaluateCheckInWindow('sumo-500g', cfg, Date.parse('2026-12-14T09:00:01+07:00'));
+    expect(after.allowed).toBe(false);
+    if (!after.allowed) expect(after.status).toBe('after');
+
+    // Different category on a different day (Soccer: 16 Dec) is still blocked on 14 Dec 08:00 WIB
+    const wrongDay = evaluateCheckInWindow('soccer', cfg, Date.parse('2026-12-14T08:00:00+07:00'));
+    expect(wrongDay.allowed).toBe(false);
+
+    // Global override unlocks scan immediately
+    const unrestricted = evaluateCheckInWindow(
+      'sumo-500g',
+      { ...cfg, enforce_schedule: false },
+      Date.parse('2026-12-12T20:00:00+07:00')
+    );
+    expect(unrestricted.allowed).toBe(true);
+    expect(unrestricted.status).toBe('unrestricted');
+
+    // Countdown formatting & schedule JSON normalization
+    expect(formatCountdownDuration(90061000)).toBe('1 hari 01:01:01');
+    expect(formatCountdownDuration(3665000)).toBe('01:01:05');
+    const normalized = normalizeCheckInSchedules(JSON.stringify({ enforce_schedule: false }));
+    expect(normalized.enforce_schedule).toBe(false);
+    expect(normalized.categories['ci-sd'].date).toBe('2026-12-14');
   });
 });

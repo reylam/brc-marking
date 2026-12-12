@@ -1,13 +1,16 @@
 import { createClient } from '@supabase/supabase-js';
 import {
+  evaluateCheckInWindow,
   extractAttendanceFromNotes,
   generateTokenSalt,
   hashVenueToken,
+  normalizeCheckInSchedules,
 } from './attendance';
 import type {
   ArenaResult,
   AuditLog,
   Category,
+  CheckInScheduleConfig,
   Judge,
   OnlineScore,
   PortalAccount,
@@ -136,6 +139,7 @@ const CANONICAL_JUDGE_NAMES: Record<string, string> = {
       submission_open: settingsMap.get('submission_open') === 'true',
       round_locked: settingsMap.get('round_locked') === 'true',
       score_method: settingsMap.get('score_method') === 'zscore' ? 'zscore' : 'raw',
+      checkin_schedules: normalizeCheckInSchedules(settingsMap.get('checkin_schedules')),
     },
   };
 }
@@ -294,7 +298,43 @@ export interface CheckInResult {
 }
 
 const VENUE_SETTINGS_KEY = 'venue_checkin_config';
+const SCHEDULE_SETTINGS_KEY = 'checkin_schedules';
 const ADMIN_TOKEN_CACHE_KEY = 'brc2026_admin_venue_token';
+
+export async function fetchCheckInSchedules(): Promise<CheckInScheduleConfig> {
+  const { data } = await supabase
+    .from('portal_settings')
+    .select('value')
+    .eq('key', SCHEDULE_SETTINGS_KEY)
+    .maybeSingle();
+  return normalizeCheckInSchedules(data?.value);
+}
+
+export async function saveCheckInSchedules(
+  config: CheckInScheduleConfig
+): Promise<CheckInScheduleConfig> {
+  await savePortalSetting(SCHEDULE_SETTINGS_KEY, JSON.stringify(config));
+  try {
+    if (activeAttendanceChannel) {
+      await activeAttendanceChannel.send({
+        type: 'broadcast',
+        event: 'schedule_updated',
+        payload: config,
+      });
+    } else {
+      const temp = supabase.channel('brc-attendance-live');
+      await temp.send({
+        type: 'broadcast',
+        event: 'schedule_updated',
+        payload: config,
+      });
+      void supabase.removeChannel(temp);
+    }
+  } catch {
+    // non-fatal
+  }
+  return config;
+}
 
 interface VenueSettingsPayload {
   label: string;
@@ -475,7 +515,8 @@ export async function broadcastAttendanceChange(event: AttendanceRealtimeEvent):
 
 export function subscribeAttendanceRealtime(
   onEvent: (event: AttendanceRealtimeEvent) => void,
-  onStatus?: (connected: boolean) => void
+  onStatus?: (connected: boolean) => void,
+  onScheduleUpdate?: (config: CheckInScheduleConfig) => void
 ): () => void {
   const channel = supabase.channel('brc-attendance-live', {
     config: { broadcast: { self: false } },
@@ -490,6 +531,10 @@ export function subscribeAttendanceRealtime(
         is_present: Boolean(p.is_present),
         checked_in_at: typeof p.checked_in_at === 'string' ? p.checked_in_at : null,
       });
+    })
+    .on('broadcast', { event: 'schedule_updated' }, ({ payload }) => {
+      if (!payload || !onScheduleUpdate) return;
+      onScheduleUpdate(normalizeCheckInSchedules(JSON.stringify(payload)));
     })
     .on(
       'postgres_changes',
@@ -519,7 +564,19 @@ export function subscribeAttendanceRealtime(
   };
 }
 
-export async function verifyTeamCheckIn(teamId: string, token: string): Promise<CheckInResult> {
+export async function verifyTeamCheckIn(
+  teamId: string,
+  token: string,
+  categoryId?: string
+): Promise<CheckInResult> {
+  if (categoryId) {
+    const liveSchedules = await fetchCheckInSchedules();
+    const win = evaluateCheckInWindow(categoryId, liveSchedules, Date.now());
+    if (!win.allowed) {
+      throw new Error(win.message);
+    }
+  }
+
   const { data, error } = await supabase.rpc('verify_team_checkin', {
     p_team_id: teamId,
     p_token: token,

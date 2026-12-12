@@ -1,17 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  CalendarClock,
   Check,
   CheckCircle2,
   Copy,
   Download,
   Loader2,
+  Lock,
   Maximize2,
   QrCode,
   RefreshCw,
   RotateCcw,
+  Save,
   Search,
   Shuffle,
+  Unlock,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -19,6 +23,7 @@ import QRCode from 'qrcode';
 import logoImg from '../assets/logo.jpg';
 import {
   buildVenueQrPayload,
+  evaluateCheckInWindow,
   formatWibDate,
   formatWibTime,
   generateVenueToken,
@@ -32,14 +37,16 @@ import {
   rotateAdminVenueToken,
   type VenueTokenInfo,
 } from '../lib/supabase';
-import type { Category, PortalAccount, Team } from '../types';
+import type { Category, CategoryCheckInSlot, CheckInScheduleConfig, PortalAccount, Team } from '../types';
 
 interface AdminAttendancePanelProps {
   account: PortalAccount;
   categories: Category[];
   teams: Team[];
+  scheduleConfig: CheckInScheduleConfig;
   realtimeConnected: boolean;
   onRefreshAttendance: () => Promise<void>;
+  onSaveScheduleConfig: (next: CheckInScheduleConfig) => Promise<void>;
   onSetTeamAttendance: (teamId: string, isPresent: boolean) => Promise<void>;
 }
 
@@ -47,8 +54,10 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
   account,
   categories,
   teams,
+  scheduleConfig,
   realtimeConnected,
   onRefreshAttendance,
+  onSaveScheduleConfig,
   onSetTeamAttendance,
 }) => {
   const [tokenInfo, setTokenInfo] = useState<VenueTokenInfo | null>(null);
@@ -70,6 +79,54 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
   const [search, setSearch] = useState('');
   const [busyTeamId, setBusyTeamId] = useState<string | null>(null);
   const [syncingList, setSyncingList] = useState(false);
+  const [scheduleDraft, setScheduleDraft] = useState<CheckInScheduleConfig>(scheduleConfig);
+  const [savingSchedule, setSavingSchedule] = useState(false);
+
+  useEffect(() => {
+    setScheduleDraft(scheduleConfig);
+  }, [scheduleConfig]);
+
+  const updateSlot = (catId: string, patch: Partial<CategoryCheckInSlot>) => {
+    setScheduleDraft((prev) => {
+      const current = prev.categories[catId] || {
+        date: '2026-12-14',
+        start: '07:30',
+        end: '09:00',
+        location: 'Atrium 1',
+        enabled: true,
+      };
+      return {
+        ...prev,
+        categories: {
+          ...prev.categories,
+          [catId]: { ...current, ...patch },
+        },
+      };
+    });
+  };
+
+  const handleToggleGlobalSchedule = async () => {
+    const next: CheckInScheduleConfig = {
+      ...scheduleDraft,
+      enforce_schedule: !scheduleDraft.enforce_schedule,
+    };
+    setScheduleDraft(next);
+    setSavingSchedule(true);
+    try {
+      await onSaveScheduleConfig(next);
+    } finally {
+      setSavingSchedule(false);
+    }
+  };
+
+  const handleSaveSchedule = async () => {
+    setSavingSchedule(true);
+    try {
+      await onSaveScheduleConfig(scheduleDraft);
+    } finally {
+      setSavingSchedule(false);
+    }
+  };
 
   // Safety background sync every 20s while tab is open and visible
   useEffect(() => {
@@ -583,6 +640,156 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
             </div>
           </form>
         )}
+      </section>
+
+      {/* Category Registration Schedule Window Management */}
+      <section className="rounded-xl border border-neutral-200 bg-white p-5">
+        <div className="flex flex-col gap-3 border-b border-neutral-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0B1F33]/10 text-[#0B1F33]">
+              <CalendarClock className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-neutral-900">
+                Jadwal Rentang Jam Scan per Kategori (WIB)
+              </h2>
+              <p className="text-xs text-neutral-500">
+                Peserta hanya bisa scan QR saat berada di rentang jam kategori masing-masing.
+                Perubahan langsung aktif real-time di HP peserta.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={savingSchedule}
+              onClick={() => void handleToggleGlobalSchedule()}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
+                scheduleDraft.enforce_schedule
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                  : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+              }`}
+            >
+              {scheduleDraft.enforce_schedule ? (
+                <>
+                  <Lock className="h-3.5 w-3.5" />
+                  Kunci Jadwal: AKTIF
+                </>
+              ) : (
+                <>
+                  <Unlock className="h-3.5 w-3.5" />
+                  Kunci Jadwal: BEBAS (Mode Tes)
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={savingSchedule}
+              onClick={() => void handleSaveSchedule()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B1F33] px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-[#14304d] disabled:opacity-50"
+            >
+              {savingSchedule ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Save className="h-3.5 w-3.5" />
+              )}
+              Simpan Jadwal
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-neutral-200 bg-neutral-50 text-[11px] uppercase tracking-wider text-neutral-500">
+              <tr>
+                <th className="px-3 py-2 font-medium">Kategori</th>
+                <th className="px-3 py-2 font-medium">Tanggal</th>
+                <th className="px-3 py-2 font-medium">Mulai (WIB)</th>
+                <th className="px-3 py-2 font-medium">Selesai (WIB)</th>
+                <th className="px-3 py-2 font-medium">Lokasi</th>
+                <th className="px-3 py-2 font-medium">Status Saat Ini</th>
+                <th className="px-3 py-2 text-center font-medium">Kunci</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-neutral-100">
+              {categories.map((cat) => {
+                const slot = scheduleDraft.categories[cat.id] || {
+                  date: '2026-12-14',
+                  start: '07:30',
+                  end: '09:00',
+                  location: 'Atrium 1',
+                  enabled: true,
+                };
+                const status = evaluateCheckInWindow(cat.id, scheduleDraft);
+                return (
+                  <tr key={cat.id} className="hover:bg-neutral-50/60">
+                    <td className="whitespace-nowrap px-3 py-2 font-medium text-neutral-900">
+                      {cat.name}
+                    </td>
+                    <td className="px-3 py-2">
+                      <input
+                        type="date"
+                        value={slot.date}
+                        onChange={(e) => updateSlot(cat.id, { date: e.target.value })}
+                        className="rounded border border-neutral-300 bg-white px-2 py-1 font-mono text-xs focus:border-[#0B1F33] focus:outline-none"
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <input
+                        type="time"
+                        value={slot.start}
+                        onChange={(e) => updateSlot(cat.id, { start: e.target.value })}
+                        className="rounded border border-neutral-300 bg-white px-2 py-1 font-mono text-xs focus:border-[#0B1F33] focus:outline-none"
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <input
+                        type="time"
+                        value={slot.end}
+                        onChange={(e) => updateSlot(cat.id, { end: e.target.value })}
+                        className="rounded border border-neutral-300 bg-white px-2 py-1 font-mono text-xs focus:border-[#0B1F33] focus:outline-none"
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <input
+                        type="text"
+                        value={slot.location}
+                        onChange={(e) => updateSlot(cat.id, { location: e.target.value })}
+                        className="w-28 rounded border border-neutral-300 bg-white px-2 py-1 text-xs focus:border-[#0B1F33] focus:outline-none"
+                      />
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2">
+                      {status.allowed ? (
+                        <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                          {status.status === 'open' ? 'Terbuka Sekarang' : 'Bebas Jam'}
+                        </span>
+                      ) : status.status === 'before' ? (
+                        <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800">
+                          Belum Dibuka
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center rounded-full bg-red-50 px-2.5 py-0.5 text-[11px] font-medium text-red-700">
+                          Sudah Ditutup
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-center">
+                      <input
+                        type="checkbox"
+                        checked={slot.enabled}
+                        onChange={(e) => updateSlot(cat.id, { enabled: e.target.checked })}
+                        aria-label={`Aktifkan jadwal ${cat.name}`}
+                        className="h-4 w-4 rounded border-neutral-300 accent-[#0B1F33]"
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       {/* Attendance Table */}
