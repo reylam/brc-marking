@@ -235,10 +235,15 @@ def main():
         is_late = (st["status_karya"] or "").strip().lower() == "telat"
         if is_late:
             notes_obj["late_submission"] = True
-        elif cur and cur.get("committee_notes"):
+        if cur and cur.get("committee_notes"):
             try:
-                if json.loads(cur["committee_notes"]).get("late_submission"):
+                prev_notes = json.loads(cur["committee_notes"])
+                if not is_late and prev_notes.get("late_submission"):
                     notes_obj["late_submission"] = True
+                if prev_notes.get("is_present"):
+                    notes_obj["is_present"] = True
+                if prev_notes.get("checked_in_at"):
+                    notes_obj["checked_in_at"] = prev_notes["checked_in_at"]
             except Exception:
                 pass
         notes_str = json.dumps(notes_obj, ensure_ascii=False)

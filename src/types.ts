@@ -67,6 +67,8 @@ export interface Team {
   is_disqualified: boolean;
   disqualified_reason: string;
   committee_notes: string;
+  is_present: boolean;
+  checked_in_at: string | null;
   sort_order: number;
 }
 

@@ -6,6 +6,7 @@ import {
   FileText,
   Lock,
   LogOut,
+  ShieldCheck,
   Video,
 } from 'lucide-react';
 import logoImg from '../assets/logo.jpg';
@@ -20,6 +21,7 @@ interface ParticipantPortalProps {
   allCategoryAllocations: TeamAllocation[];
   arenaResult?: ArenaResult;
   settings: PortalSettings;
+  onShowPass?: () => void;
   onLogout: () => void;
 }
 
@@ -31,6 +33,7 @@ export const ParticipantPortal: React.FC<ParticipantPortalProps> = ({
   allCategoryAllocations,
   arenaResult,
   settings,
+  onShowPass,
   onLogout,
 }) => {
   const isOnline = category.mode === 'online';
@@ -86,7 +89,17 @@ export const ParticipantPortal: React.FC<ParticipantPortalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
+            {onShowPass && (
+              <button
+                type="button"
+                onClick={onShowPass}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-800 transition hover:bg-emerald-100"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                <span>Bukti Kehadiran</span>
+              </button>
+            )}
             <span className="hidden rounded border border-neutral-200 bg-neutral-50 px-2.5 py-1 font-mono text-xs font-medium text-neutral-700 sm:inline-block">
               {team.team_code}
             </span>

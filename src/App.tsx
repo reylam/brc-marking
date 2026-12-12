@@ -1,17 +1,23 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, RefreshCw, XCircle } from 'lucide-react';
 import { AdminPortal } from './components/AdminPortal';
+import { AttendancePassView } from './components/AttendancePassView';
+import { AttendanceScanView } from './components/AttendanceScanView';
 import { JudgePortal } from './components/JudgePortal';
 import { LoginView } from './components/LoginView';
 import { ParticipantPortal } from './components/ParticipantPortal';
 import { PublicLeaderboardView } from './components/PublicLeaderboardView';
+import { isTeamPresent } from './lib/attendance';
 import {
+  fetchTeamAttendance,
   loadPortalData,
   reassignTeamGroup,
   saveArenaResult,
   saveOnlineScore,
   savePortalSetting,
   saveTeamUpdate,
+  setAdminTeamAttendance,
+  verifyTeamCheckIn,
   writeAuditLog,
   type PortalData,
 } from './lib/supabase';
@@ -34,6 +40,7 @@ export default function App() {
   const [publicPage, setPublicPage] = useState<'login' | 'leaderboard'>(() =>
     window.location.hash === '#leaderboard' ? 'leaderboard' : 'login'
   );
+  const [participantView, setParticipantView] = useState<'pass' | 'dashboard'>('pass');
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
@@ -84,6 +91,24 @@ export default function App() {
 
   const handleLogin = (next: AuthSession) => {
     setSession(next);
+    if (next.role === 'participant') {
+      setParticipantView('pass');
+      void fetchTeamAttendance(next.teamId).then((fresh) => {
+        if (!fresh) return;
+        setData((prev) =>
+          prev
+            ? {
+                ...prev,
+                teams: prev.teams.map((t) =>
+                  t.id === next.teamId
+                    ? { ...t, is_present: fresh.is_present, checked_in_at: fresh.checked_in_at }
+                    : t
+                ),
+              }
+            : prev
+        );
+      });
+    }
     try {
       localStorage.setItem(SESSION_KEY, JSON.stringify(next));
     } catch {
@@ -93,10 +118,68 @@ export default function App() {
 
   const handleLogout = () => {
     setSession(null);
+    setParticipantView('pass');
     try {
       localStorage.removeItem(SESSION_KEY);
     } catch {
       // ignore
+    }
+  };
+
+  const handleParticipantCheckIn = async (teamId: string, token: string) => {
+    const result = await verifyTeamCheckIn(teamId, token);
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            teams: prev.teams.map((t) =>
+              t.id === teamId
+                ? { ...t, is_present: result.is_present, checked_in_at: result.checked_in_at }
+                : t
+            ),
+          }
+        : prev
+    );
+    setParticipantView('pass');
+    notify(
+      'ok',
+      result.already_checked_in
+        ? 'Kehadiran tim Anda sudah tercatat sebelumnya.'
+        : 'Kehadiran berhasil diverifikasi. Tunjukkan Check-In Pass ke panitia.'
+    );
+  };
+
+  const handleAdminSetAttendance = async (teamId: string, isPresent: boolean) => {
+    if (session?.role !== 'admin') return;
+    try {
+      const updated = await setAdminTeamAttendance(
+        session.account.username,
+        session.account.access_pin,
+        teamId,
+        isPresent,
+        session.account.full_name
+      );
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              teams: prev.teams.map((t) =>
+                t.id === teamId
+                  ? { ...t, is_present: updated.is_present, checked_in_at: updated.checked_in_at }
+                  : t
+              ),
+            }
+          : prev
+      );
+      notify(
+        'ok',
+        isPresent
+          ? `Tim ${teamId} berhasil ditandai hadir (manual)`
+          : `Status kehadiran tim ${teamId} direset`
+      );
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Gagal memperbarui status kehadiran');
+      throw err;
     }
   };
 
@@ -417,6 +500,7 @@ export default function App() {
         onReassignGroup={handleReassignGroup}
         onToggleSetting={handleToggleSetting}
         onSetScoreMethod={handleSetScoreMethod}
+        onSetTeamAttendance={handleAdminSetAttendance}
         onLogout={handleLogout}
       />
     );
@@ -436,22 +520,43 @@ export default function App() {
         onLogout={handleLogout}
       />
     );
-  } else if (session?.role === 'participant' && publicPage !== 'leaderboard') {
+  } else if (session?.role === 'participant') {
     const team = data.teams.find((t) => t.id === session.teamId);
     const cat = team ? data.categories.find((c) => c.id === team.category_id) : undefined;
     if (team && cat) {
-      view = (
-        <ParticipantPortal
-          team={team}
-          category={cat}
-          allCategoryTeams={data.teams.filter((t) => t.category_id === cat.id)}
-          allCategoryScores={data.onlineScores.filter((s) => s.category_id === cat.id)}
-          allCategoryAllocations={data.allocations.filter((a) => a.category_id === cat.id)}
-          arenaResult={data.arenaResults.find((r) => r.team_id === team.id)}
-          settings={data.settings}
-          onLogout={handleLogout}
-        />
-      );
+      if (!isTeamPresent(team)) {
+        // Hard gate: peserta wajib scan barcode venue sebelum mengakses halaman portal lain
+        view = (
+          <AttendanceScanView
+            team={team}
+            category={cat}
+            onVerifyCheckIn={(token) => handleParticipantCheckIn(team.id, token)}
+            onLogout={handleLogout}
+          />
+        );
+      } else if (publicPage !== 'leaderboard') {
+        view =
+          participantView === 'pass' ? (
+            <AttendancePassView
+              team={team}
+              category={cat}
+              onContinue={() => setParticipantView('dashboard')}
+              onLogout={handleLogout}
+            />
+          ) : (
+            <ParticipantPortal
+              team={team}
+              category={cat}
+              allCategoryTeams={data.teams.filter((t) => t.category_id === cat.id)}
+              allCategoryScores={data.onlineScores.filter((s) => s.category_id === cat.id)}
+              allCategoryAllocations={data.allocations.filter((a) => a.category_id === cat.id)}
+              arenaResult={data.arenaResults.find((r) => r.team_id === team.id)}
+              settings={data.settings}
+              onShowPass={() => setParticipantView('pass')}
+              onLogout={handleLogout}
+            />
+          );
+      }
     }
   }
 

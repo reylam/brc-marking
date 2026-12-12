@@ -1,4 +1,9 @@
 import { createClient } from '@supabase/supabase-js';
+import {
+  extractAttendanceFromNotes,
+  generateTokenSalt,
+  hashVenueToken,
+} from './attendance';
 import type {
   ArenaResult,
   AuditLog,
@@ -108,9 +113,12 @@ const CANONICAL_JUDGE_NAMES: Record<string, string> = {
           // ignore
         }
       }
+      const notesAttendance = extractAttendanceFromNotes(t.committee_notes);
       return {
         ...t,
         supporting_doc_url: t.supporting_doc_url || fallbackDoc,
+        is_present: Boolean(t.is_present || notesAttendance.is_present),
+        checked_in_at: t.checked_in_at ?? notesAttendance.checked_in_at,
       };
     });
 
@@ -182,6 +190,8 @@ export async function saveTeamUpdate(
       | 'is_disqualified'
       | 'disqualified_reason'
       | 'committee_notes'
+      | 'is_present'
+      | 'checked_in_at'
     >
   >
 ): Promise<Team> {
@@ -274,4 +284,386 @@ export async function reassignTeamGroup(
     .select();
   if (error) throw new Error(error.message);
   return (data || []) as TeamAllocation[];
+}
+
+export interface CheckInResult {
+  team_id: string;
+  is_present: boolean;
+  checked_in_at: string;
+  already_checked_in: boolean;
+}
+
+const VENUE_SETTINGS_KEY = 'venue_checkin_config';
+const ADMIN_TOKEN_CACHE_KEY = 'brc2026_admin_venue_token';
+
+interface VenueSettingsPayload {
+  label: string;
+  salt: string;
+  token_hash: string;
+  updated_at: string;
+}
+
+function isMissingRpcError(err: { code?: string; message?: string } | null): boolean {
+  if (!err) return false;
+  const msg = err.message || '';
+  return (
+    err.code === 'PGRST202' ||
+    err.code === '42883' ||
+    msg.includes('Could not find the function') ||
+    msg.includes('does not exist')
+  );
+}
+
+async function readVenueSettingsConfig(): Promise<VenueSettingsPayload | null> {
+  const { data, error } = await supabase
+    .from('portal_settings')
+    .select('value')
+    .eq('key', VENUE_SETTINGS_KEY)
+    .maybeSingle();
+  if (error || !data?.value) return null;
+  try {
+    const parsed = JSON.parse(data.value) as Partial<VenueSettingsPayload>;
+    if (!parsed.salt || !parsed.token_hash) return null;
+    return {
+      label: parsed.label || 'Gate Registrasi Utama BRC 2026',
+      salt: parsed.salt,
+      token_hash: parsed.token_hash,
+      updated_at: parsed.updated_at || new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function saveAttendanceInNotes(
+  teamId: string,
+  isPresent: boolean
+): Promise<{ team_code: string; team_name: string; is_present: boolean; checked_in_at: string | null; already_checked_in: boolean }> {
+  const { data: existing, error: readErr } = await supabase
+    .from('teams')
+    .select('team_code, team_name, committee_notes')
+    .eq('id', teamId)
+    .single();
+  if (readErr || !existing) {
+    throw new Error('Data tim tidak ditemukan di sistem.');
+  }
+
+  let notesObj: Record<string, unknown> = {};
+  if (existing.committee_notes) {
+    try {
+      const parsed = JSON.parse(existing.committee_notes);
+      if (parsed && typeof parsed === 'object') notesObj = parsed as Record<string, unknown>;
+    } catch {
+      notesObj = {};
+    }
+  }
+
+  const prev = extractAttendanceFromNotes(existing.committee_notes);
+  if (isPresent && prev.is_present && prev.checked_in_at) {
+    return {
+      team_code: existing.team_code as string,
+      team_name: existing.team_name as string,
+      is_present: true,
+      checked_in_at: prev.checked_in_at,
+      already_checked_in: true,
+    };
+  }
+
+  const nextCheckedInAt = isPresent ? prev.checked_in_at || new Date().toISOString() : null;
+  if (isPresent) {
+    notesObj.is_present = true;
+    notesObj.checked_in_at = nextCheckedInAt;
+  } else {
+    delete notesObj.is_present;
+    delete notesObj.checked_in_at;
+  }
+
+  const { error: updErr } = await supabase
+    .from('teams')
+    .update({ committee_notes: JSON.stringify(notesObj) })
+    .eq('id', teamId);
+  if (updErr) throw new Error(updErr.message);
+
+  return {
+    team_code: existing.team_code as string,
+    team_name: existing.team_name as string,
+    is_present: isPresent,
+    checked_in_at: nextCheckedInAt,
+    already_checked_in: false,
+  };
+}
+
+export function cacheAdminVenueToken(token: string, label: string): void {
+  try {
+    localStorage.setItem(ADMIN_TOKEN_CACHE_KEY, JSON.stringify({ token: token.trim().toUpperCase(), label }));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function readCachedAdminVenueToken(): string | null {
+  try {
+    const raw = localStorage.getItem(ADMIN_TOKEN_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { token?: unknown };
+    return typeof parsed?.token === 'string' && parsed.token.trim() ? parsed.token.trim().toUpperCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchTeamAttendance(
+  teamId: string
+): Promise<{ is_present: boolean; checked_in_at: string | null } | null> {
+  const { data, error } = await supabase
+    .from('teams')
+    .select('*')
+    .eq('id', teamId)
+    .single();
+  if (error || !data) return null;
+  const row = data as Partial<Team>;
+  const fromNotes = extractAttendanceFromNotes(row.committee_notes);
+  return {
+    is_present: Boolean(row.is_present || fromNotes.is_present),
+    checked_in_at: row.checked_in_at ?? fromNotes.checked_in_at,
+  };
+}
+
+export async function verifyTeamCheckIn(teamId: string, token: string): Promise<CheckInResult> {
+  const { data, error } = await supabase.rpc('verify_team_checkin', {
+    p_team_id: teamId,
+    p_token: token,
+  });
+
+  if (error) {
+    if (isMissingRpcError(error)) {
+      // Fallback tanpa migrasi SQL: verifikasi token dengan salted SHA-256 di portal_settings
+      // dan simpan status kehadiran ke committee_notes JSON (sama seperti supporting_doc_url).
+      // shortcut: memakai committee_notes & portal_settings sampai migrasi add_attendance_checkin.sql dijalankan.
+      const cfg = await readVenueSettingsConfig();
+      if (!cfg) {
+        throw new Error(
+          'Token kehadiran venue belum diaktifkan oleh panitia. Minta panitia membuka tab Kehadiran & QR.'
+        );
+      }
+      const computed = await hashVenueToken(token, cfg.salt);
+      if (computed !== cfg.token_hash) {
+        throw new Error(
+          'Kode QR / token venue tidak valid atau bukan untuk event BRC 2026.'
+        );
+      }
+      const saved = await saveAttendanceInNotes(teamId, true);
+      if (!saved.already_checked_in) {
+        void writeAuditLog({
+          actor_name: `${saved.team_code} - ${saved.team_name}`,
+          actor_role: 'participant',
+          action: 'CHECK_IN_KEHADIRAN',
+          entity: 'team',
+          entity_id: teamId,
+          details: `Verifikasi kehadiran venue via ${cfg.label}`,
+        });
+      }
+      return {
+        team_id: teamId,
+        is_present: true,
+        checked_in_at: saved.checked_in_at || new Date().toISOString(),
+        already_checked_in: saved.already_checked_in,
+      };
+    }
+    throw new Error('Koneksi ke server bermasalah. Periksa jaringan internet Anda lalu coba lagi.');
+  }
+
+  const res = data as
+    | { ok: true; team_id: string; is_present: boolean; checked_in_at: string; already_checked_in: boolean }
+    | { ok: false; error_code?: string; message?: string }
+    | null;
+
+  if (!res || !res.ok) {
+    throw new Error(
+      res?.message || 'Kode QR tidak valid atau tidak terdaftar untuk event BRC 2026.'
+    );
+  }
+
+  return {
+    team_id: res.team_id,
+    is_present: res.is_present,
+    checked_in_at: res.checked_in_at,
+    already_checked_in: res.already_checked_in,
+  };
+}
+
+export interface VenueTokenInfo {
+  id: string;
+  label: string;
+  token: string | null;
+  expires_at: string | null;
+  created_at: string;
+  storageMode: 'rpc' | 'hash_settings';
+  salt?: string;
+  token_hash?: string;
+}
+
+export async function fetchAdminVenueToken(
+  username: string,
+  pin: string
+): Promise<VenueTokenInfo> {
+  const { data, error } = await supabase.rpc('admin_get_venue_token', {
+    p_username: username,
+    p_pin: pin,
+  });
+  if (error) {
+    if (isMissingRpcError(error)) {
+      const cfg = await readVenueSettingsConfig();
+      if (!cfg) {
+        throw new Error('Belum ada token venue aktif. Klik "Rotasi / Ganti Token" untuk membuat QR baru.');
+      }
+      const cached = readCachedAdminVenueToken();
+      let matchedToken: string | null = null;
+      if (cached) {
+        const h = await hashVenueToken(cached, cfg.salt);
+        if (h === cfg.token_hash) matchedToken = cached;
+      }
+      return {
+        id: VENUE_SETTINGS_KEY,
+        label: cfg.label,
+        token: matchedToken,
+        expires_at: null,
+        created_at: cfg.updated_at,
+        storageMode: 'hash_settings',
+        salt: cfg.salt,
+        token_hash: cfg.token_hash,
+      };
+    }
+    throw new Error(error.message);
+  }
+  const res = data as
+    | ({ ok: true } & Omit<VenueTokenInfo, 'storageMode'>)
+    | { ok: false; message?: string }
+    | null;
+  if (!res || !res.ok) {
+    throw new Error(res?.message || 'Gagal mengambil token QR venue.');
+  }
+  return {
+    id: res.id,
+    label: res.label,
+    token: res.token,
+    expires_at: res.expires_at,
+    created_at: res.created_at,
+    storageMode: 'rpc',
+  };
+}
+
+export async function rotateAdminVenueToken(
+  username: string,
+  pin: string,
+  newToken: string,
+  label: string,
+  actorFullName = 'Panitia'
+): Promise<VenueTokenInfo> {
+  const cleanToken = newToken.trim().toUpperCase();
+  const cleanLabel = label.trim() || 'Gate Registrasi Utama BRC 2026';
+
+  const { data, error } = await supabase.rpc('admin_rotate_venue_token', {
+    p_username: username,
+    p_pin: pin,
+    p_new_token: cleanToken,
+    p_label: cleanLabel,
+  });
+  if (error) {
+    if (isMissingRpcError(error)) {
+      const salt = generateTokenSalt();
+      const token_hash = await hashVenueToken(cleanToken, salt);
+      const now = new Date().toISOString();
+      const payload: VenueSettingsPayload = {
+        label: cleanLabel,
+        salt,
+        token_hash,
+        updated_at: now,
+      };
+      await savePortalSetting(VENUE_SETTINGS_KEY, JSON.stringify(payload));
+      cacheAdminVenueToken(cleanToken, cleanLabel);
+      void writeAuditLog({
+        actor_name: actorFullName,
+        actor_role: 'admin',
+        action: 'ROTASI_TOKEN_VENUE',
+        entity: 'setting',
+        entity_id: VENUE_SETTINGS_KEY,
+        details: `Token QR venue diperbarui (${cleanLabel})`,
+      });
+      return {
+        id: VENUE_SETTINGS_KEY,
+        label: cleanLabel,
+        token: cleanToken,
+        expires_at: null,
+        created_at: now,
+        storageMode: 'hash_settings',
+        salt,
+        token_hash,
+      };
+    }
+    throw new Error(error.message);
+  }
+  const res = data as
+    | ({ ok: true } & Omit<VenueTokenInfo, 'storageMode'>)
+    | { ok: false; message?: string }
+    | null;
+  if (!res || !res.ok) {
+    throw new Error(res?.message || 'Gagal memperbarui token QR venue.');
+  }
+  return {
+    id: res.id,
+    label: res.label,
+    token: res.token,
+    expires_at: res.expires_at,
+    created_at: res.created_at,
+    storageMode: 'rpc',
+  };
+}
+
+export async function setAdminTeamAttendance(
+  username: string,
+  pin: string,
+  teamId: string,
+  isPresent: boolean,
+  actorFullName = 'Panitia'
+): Promise<{ team_id: string; is_present: boolean; checked_in_at: string | null }> {
+  const { data, error } = await supabase.rpc('admin_set_team_attendance', {
+    p_username: username,
+    p_pin: pin,
+    p_team_id: teamId,
+    p_is_present: isPresent,
+  });
+  if (error) {
+    if (isMissingRpcError(error)) {
+      const saved = await saveAttendanceInNotes(teamId, isPresent);
+      void writeAuditLog({
+        actor_name: actorFullName,
+        actor_role: 'admin',
+        action: isPresent ? 'CHECK_IN_MANUAL' : 'RESET_KEHADIRAN',
+        entity: 'team',
+        entity_id: teamId,
+        details: isPresent
+          ? `Check-in manual oleh panitia untuk ${saved.team_code}`
+          : `Status kehadiran direset oleh panitia untuk ${saved.team_code}`,
+      });
+      return {
+        team_id: teamId,
+        is_present: saved.is_present,
+        checked_in_at: saved.checked_in_at,
+      };
+    }
+    throw new Error(error.message);
+  }
+  const res = data as
+    | { ok: true; team_id: string; is_present: boolean; checked_in_at: string | null }
+    | { ok: false; message?: string }
+    | null;
+  if (!res || !res.ok) {
+    throw new Error(res?.message || 'Gagal memperbarui status kehadiran tim.');
+  }
+  return {
+    team_id: res.team_id,
+    is_present: res.is_present,
+    checked_in_at: res.checked_in_at,
+  };
 }

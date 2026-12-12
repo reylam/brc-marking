@@ -38,6 +38,8 @@ function team(id: string, sort: number, extra: Partial<Team> = {}): Team {
     is_disqualified: false,
     disqualified_reason: '',
     committee_notes: '',
+    is_present: false,
+    checked_in_at: null,
     sort_order: sort,
     ...extra,
   };

@@ -13,6 +13,7 @@ import {
   LayoutGrid,
   Lock,
   LogOut,
+  QrCode,
   Save,
   Search,
   ShieldAlert,
@@ -52,6 +53,7 @@ import type {
   Team,
   TeamAllocation,
 } from '../types';
+import { AdminAttendancePanel } from './AdminAttendancePanel';
 import { ArenaConsole } from './ArenaConsole';
 
 interface AdminPortalProps {
@@ -86,11 +88,13 @@ interface AdminPortalProps {
     nextVal: boolean
   ) => Promise<void>;
   onSetScoreMethod: (method: ScoreMethod) => Promise<void>;
+  onSetTeamAttendance: (teamId: string, isPresent: boolean) => Promise<void>;
   onLogout: () => void;
 }
 
 type AdminSection =
   | 'overview'
+  | 'attendance'
   | 'allocations'
   | 'rekap'
   | 'kalibrasi'
@@ -139,6 +143,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   onReassignGroup,
   onToggleSetting,
   onSetScoreMethod,
+  onSetTeamAttendance,
   onLogout,
 }) => {
   const [section, setSection] = useState<AdminSection>('overview');
@@ -425,6 +430,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   const navItems: { id: AdminSection; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'overview', label: 'Ringkasan', icon: <LayoutGrid className="h-4 w-4" /> },
+    {
+      id: 'attendance',
+      label: 'Kehadiran & QR',
+      icon: <QrCode className="h-4 w-4" />,
+      badge: teams.filter((t) => t.is_present || t.checked_in_at).length,
+    },
     { id: 'allocations', label: 'Alokasi Juri (3 Hari)', icon: <Users className="h-4 w-4" /> },
     { id: 'rekap', label: 'Rekap & Peringkat', icon: <Award className="h-4 w-4" /> },
     {
@@ -1924,6 +1935,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 </table>
               </div>
             </>
+          )}
+          {section === 'attendance' && (
+            <AdminAttendancePanel
+              account={account}
+              categories={categories}
+              teams={teams}
+              onSetTeamAttendance={onSetTeamAttendance}
+            />
           )}
         </div>
       </main>
