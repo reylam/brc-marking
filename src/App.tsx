@@ -6,6 +6,7 @@ import { AttendanceScanView } from './components/AttendanceScanView';
 import { JudgePortal } from './components/JudgePortal';
 import { LoginView } from './components/LoginView';
 import { ParticipantPortal } from './components/ParticipantPortal';
+import { PublicDirectoryView } from './components/PublicDirectoryView';
 import { PublicLeaderboardView } from './components/PublicLeaderboardView';
 import { isTeamPresent } from './lib/attendance';
 import {
@@ -41,8 +42,12 @@ export default function App() {
       return null;
     }
   });
-  const [publicPage, setPublicPage] = useState<'login' | 'leaderboard'>(() =>
-    window.location.hash === '#leaderboard' ? 'leaderboard' : 'login'
+  const [publicPage, setPublicPage] = useState<'login' | 'leaderboard' | 'directory'>(() =>
+    window.location.hash === '#leaderboard'
+      ? 'leaderboard'
+      : window.location.hash === '#peserta'
+      ? 'directory'
+      : 'login'
   );
   const [participantView, setParticipantView] = useState<'pass' | 'dashboard'>('pass');
   const [realtimeConnected, setRealtimeConnected] = useState(false);
@@ -52,6 +57,8 @@ export default function App() {
     const onHashChange = () => {
       if (window.location.hash === '#leaderboard') {
         setPublicPage('leaderboard');
+      } else if (window.location.hash === '#peserta') {
+        setPublicPage('directory');
       } else if (window.location.hash === '#login' || window.location.hash === '') {
         setPublicPage('login');
       }
@@ -65,9 +72,14 @@ export default function App() {
     window.location.hash = '#leaderboard';
   };
 
+  const openDirectory = () => {
+    setPublicPage('directory');
+    window.location.hash = '#peserta';
+  };
+
   const openLogin = () => {
     setPublicPage('login');
-    if (window.location.hash === '#leaderboard') {
+    if (window.location.hash === '#leaderboard' || window.location.hash === '#peserta') {
       window.location.hash = '';
     }
   };
@@ -587,7 +599,9 @@ export default function App() {
   }
 
   let view: React.ReactNode =
-    publicPage === 'leaderboard' ? (
+    publicPage === 'directory' ? (
+      <PublicDirectoryView onGoLogin={openLogin} />
+    ) : publicPage === 'leaderboard' ? (
       <PublicLeaderboardView
         categories={data.categories}
         judges={data.judges}
@@ -604,10 +618,11 @@ export default function App() {
         resultsPublished={data.settings.results_published}
         onLogin={handleLogin}
         onOpenLeaderboard={openLeaderboard}
+        onOpenDirectory={openDirectory}
       />
     );
 
-  if (session?.role === 'admin' && publicPage !== 'leaderboard') {
+  if (session?.role === 'admin' && publicPage === 'login') {
     view = (
       <AdminPortal
         account={session.account}
@@ -634,7 +649,7 @@ export default function App() {
         onLogout={handleLogout}
       />
     );
-  } else if (session?.role === 'judge' && publicPage !== 'leaderboard') {
+  } else if (session?.role === 'judge' && publicPage === 'login') {
     view = (
       <JudgePortal
         account={session.account}
@@ -654,7 +669,7 @@ export default function App() {
     const team = data.teams.find((t) => t.id === session.teamId);
     const cat = team ? data.categories.find((c) => c.id === team.category_id) : undefined;
     if (team && cat) {
-      if (!isTeamPresent(team)) {
+      if (publicPage === 'login' && !isTeamPresent(team)) {
         // Hard gate: peserta wajib scan barcode venue sebelum mengakses halaman portal lain
         view = (
           <AttendanceScanView
@@ -665,7 +680,7 @@ export default function App() {
             onLogout={handleLogout}
           />
         );
-      } else if (publicPage !== 'leaderboard') {
+      } else if (publicPage === 'login') {
         view =
           participantView === 'pass' ? (
             <AttendancePassView

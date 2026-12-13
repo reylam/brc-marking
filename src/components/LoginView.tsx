@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, Lock, ShieldCheck, Trophy, User, Users } from 'lucide-react';
+import { ArrowRight, ClipboardList, Lock, ShieldCheck, Trophy, User, Users } from 'lucide-react';
 import logoImg from '../assets/logo.jpg';
 import type { AuthSession, PortalAccount, Team } from '../types';
 
@@ -9,6 +9,7 @@ interface LoginViewProps {
   resultsPublished: boolean;
   onLogin: (session: AuthSession) => void;
   onOpenLeaderboard: () => void;
+  onOpenDirectory: () => void;
 }
 
 type LoginTab = 'participant' | 'judge' | 'admin';
@@ -19,6 +20,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   resultsPublished,
   onLogin,
   onOpenLeaderboard,
+  onOpenDirectory,
 }) => {
   const [tab, setTab] = useState<LoginTab>('participant');
   const [identifier, setIdentifier] = useState('');
@@ -296,6 +298,26 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <ArrowRight className="h-4 w-4 text-neutral-400" />
             </button>
           )}
+
+          {/* Direktori peserta publik (selalu tampil, tanpa login) */}
+          <button
+            type="button"
+            onClick={onOpenDirectory}
+            className={`${
+              resultsPublished ? 'mt-2.5' : 'mt-4'
+            } flex w-full items-center justify-between rounded-xl border border-neutral-300 bg-transparent px-4 py-2.5 text-left transition hover:border-[#0B1F33]/40 hover:bg-white`}
+          >
+            <div className="flex items-center gap-3">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-200 bg-white text-[#0B1F33]">
+                <ClipboardList className="h-4 w-4" />
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-neutral-900">Daftar Peserta</p>
+                <p className="text-[11px] text-neutral-500">Direktori tim peserta BRC 2026 (tanpa login)</p>
+              </div>
+            </div>
+            <ArrowRight className="h-4 w-4 text-neutral-400" />
+          </button>
 
           <p className="mt-6 text-center text-[11px] text-neutral-400">
             Admin Portal: Reynaldo (0821-1449-9617) &middot; Hamra (0851-5916-4493)

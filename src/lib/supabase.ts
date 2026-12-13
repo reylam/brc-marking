@@ -830,3 +830,44 @@ export async function setAdminTeamAttendance(
   void broadcastAttendanceChange(result);
   return result;
 }
+
+// ---------------------------------------------------------------------------
+// Direktori peserta publik. Penyensoran email/WA dilakukan di database
+// (supabase/add_public_directory.sql); klien hanya menerima nilai yang sudah disensor.
+// ---------------------------------------------------------------------------
+
+export interface PublicDirectoryRow {
+  team_code: string;
+  team_name: string;
+  institution: string;
+  wa_masked: string;
+  email_masked: string;
+}
+
+export interface PublicDirectoryPage {
+  rows: PublicDirectoryRow[];
+  total: number;
+}
+
+export async function fetchPublicDirectory(opts: {
+  search: string;
+  page: number;
+  pageSize: number;
+}): Promise<PublicDirectoryPage> {
+  const { data, error } = await supabase.rpc('public_team_directory', {
+    p_search: opts.search.trim(),
+    p_limit: opts.pageSize,
+    p_offset: Math.max(0, (opts.page - 1) * opts.pageSize),
+  });
+  if (error) {
+    if (error.code === 'PGRST202' || /could not find the function/i.test(error.message)) {
+      throw new Error('Daftar peserta belum aktif di server. Hubungi panitia.');
+    }
+    throw new Error(error.message || 'Gagal memuat daftar peserta');
+  }
+  const list = (data || []) as (PublicDirectoryRow & { total_count: number | string })[];
+  return {
+    rows: list.map(({ total_count: _total, ...row }) => row),
+    total: list.length ? Number(list[0].total_count) : 0,
+  };
+}
