@@ -723,10 +723,28 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
                   enabled: true,
                 };
                 const status = evaluateCheckInWindow(cat.id, scheduleDraft);
+                const hasWaves = Boolean(slot.waves?.length);
                 return (
                   <tr key={cat.id} className="hover:bg-neutral-50/60">
-                    <td className="whitespace-nowrap px-3 py-2 font-medium text-neutral-900">
-                      {cat.name}
+                    <td className="px-3 py-2 align-top font-medium text-neutral-900">
+                      <span className="whitespace-nowrap">{cat.name}</span>
+                      {hasWaves && (
+                        <details className="mt-1 font-normal">
+                          <summary className="cursor-pointer text-[11px] text-neutral-500 hover:text-[#0B1F33]">
+                            {slot.waves!.length} gelombang
+                          </summary>
+                          <ul className="mt-1 space-y-0.5 text-[11px] text-neutral-600">
+                            {slot.waves!.map((w) => (
+                              <li key={w.label + w.start} className="whitespace-nowrap">
+                                <span className="font-mono text-neutral-900">
+                                  {w.start}–{w.end}
+                                </span>{' '}
+                                {w.label} · {w.team_ids.length} tim
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      )}
                     </td>
                     <td className="px-3 py-2">
                       <input
@@ -740,16 +758,20 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
                       <input
                         type="time"
                         value={slot.start}
+                        disabled={hasWaves}
+                        title={hasWaves ? 'Jam diatur per gelombang (lihat daftar gelombang)' : undefined}
                         onChange={(e) => updateSlot(cat.id, { start: e.target.value })}
-                        className="rounded border border-neutral-300 bg-white px-2 py-1 font-mono text-xs focus:border-[#0B1F33] focus:outline-none"
+                        className="rounded border border-neutral-300 bg-white px-2 py-1 font-mono text-xs focus:border-[#0B1F33] focus:outline-none disabled:bg-neutral-100 disabled:text-neutral-500"
                       />
                     </td>
                     <td className="px-3 py-2">
                       <input
                         type="time"
                         value={slot.end}
+                        disabled={hasWaves}
+                        title={hasWaves ? 'Jam diatur per gelombang (lihat daftar gelombang)' : undefined}
                         onChange={(e) => updateSlot(cat.id, { end: e.target.value })}
-                        className="rounded border border-neutral-300 bg-white px-2 py-1 font-mono text-xs focus:border-[#0B1F33] focus:outline-none"
+                        className="rounded border border-neutral-300 bg-white px-2 py-1 font-mono text-xs focus:border-[#0B1F33] focus:outline-none disabled:bg-neutral-100 disabled:text-neutral-500"
                       />
                     </td>
                     <td className="px-3 py-2">

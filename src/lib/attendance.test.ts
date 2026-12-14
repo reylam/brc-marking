@@ -15,6 +15,7 @@ import {
   normalizeCheckInSchedules,
   parseVenueQrPayload,
 } from './attendance';
+import { DEFAULT_CHECKIN_WAVES } from './checkinWaves';
 
 describe('attendance helpers', () => {
   it('detects team presence from is_present or checked_in_at', () => {
@@ -99,19 +100,20 @@ describe('attendance helpers', () => {
 
   it('enforces per-category WIB check-in window (before, inside, after, and override)', () => {
     const cfg = DEFAULT_CHECKIN_SCHEDULES;
-    // Sumo 500g: 2026-12-14 08:00-10:16 WIB
-    const before = evaluateCheckInWindow('sumo-500g', cfg, Date.parse('2026-12-14T07:59:59+07:00'));
+    // Sumo 500g, tim Gelombang 1: 2026-12-14 08:00-10:16 WIB
+    const w1 = DEFAULT_CHECKIN_WAVES['sumo-500g'][0].team_ids[0];
+    const before = evaluateCheckInWindow('sumo-500g', cfg, Date.parse('2026-12-14T07:59:59+07:00'), w1);
     expect(before.allowed).toBe(false);
     if (!before.allowed) expect(before.status).toBe('before');
 
-    const atStart = evaluateCheckInWindow('sumo-500g', cfg, Date.parse('2026-12-14T08:00:00+07:00'));
+    const atStart = evaluateCheckInWindow('sumo-500g', cfg, Date.parse('2026-12-14T08:00:00+07:00'), w1);
     expect(atStart.allowed).toBe(true);
     expect(atStart.status).toBe('open');
 
-    const atEnd = evaluateCheckInWindow('sumo-500g', cfg, Date.parse('2026-12-14T10:16:00+07:00'));
+    const atEnd = evaluateCheckInWindow('sumo-500g', cfg, Date.parse('2026-12-14T10:16:00+07:00'), w1);
     expect(atEnd.allowed).toBe(true);
 
-    const after = evaluateCheckInWindow('sumo-500g', cfg, Date.parse('2026-12-14T10:16:01+07:00'));
+    const after = evaluateCheckInWindow('sumo-500g', cfg, Date.parse('2026-12-14T10:16:01+07:00'), w1);
     expect(after.allowed).toBe(false);
     if (!after.allowed) expect(after.status).toBe('after');
 
@@ -134,5 +136,89 @@ describe('attendance helpers', () => {
     const normalized = normalizeCheckInSchedules(JSON.stringify({ enforce_schedule: false }));
     expect(normalized.enforce_schedule).toBe(false);
     expect(normalized.categories['ci-sd'].date).toBe('2026-12-14');
+  });
+
+  it('applies per-wave check-in windows from the Bracket Data sheets', () => {
+    const cfg = DEFAULT_CHECKIN_SCHEDULES;
+    const at = (c: string, hm: string, day: string, team?: string) =>
+      evaluateCheckInWindow(c, cfg, Date.parse(`2026-12-${day}T${hm}:00+07:00`), team);
+    const wave1 = DEFAULT_CHECKIN_WAVES['sumo-500g'][0];
+    const wave2 = DEFAULT_CHECKIN_WAVES['sumo-500g'][1];
+    expect(wave2.start).toBe('11:00');
+
+    // Tim gelombang 2 (Sumo 500gr, 14 Des): 11:00-11:40, bukan 08:00-10:16 milik gelombang 1
+    const w2team = wave2.team_ids[0];
+    expect(at('sumo-500g', '10:59', '14', w2team).allowed).toBe(false);
+    expect(at('sumo-500g', '11:00', '14', w2team).allowed).toBe(true);
+    expect(at('sumo-500g', '11:40', '14', w2team).allowed).toBe(true);
+    const late = at('sumo-500g', '11:41', '14', w2team);
+    expect(late.allowed).toBe(false);
+    if (!late.allowed) {
+      expect(late.status).toBe('after');
+      expect(late.message).toContain(wave2.label);
+    }
+
+    // Tim gelombang 1 sudah tutup pada 11:00, padahal tim gelombang 2 baru boleh masuk
+    expect(at('sumo-500g', '11:00', '14', wave1.team_ids[0]).allowed).toBe(false);
+
+    // Tim tak terpetakan memakai rentang keseluruhan kategori (awal gelombang 1 s.d. akhir gelombang terakhir)
+    expect(at('sumo-500g', '14:28', '14', 'TIM-BARU').allowed).toBe(true);
+    expect(at('sumo-500g', '14:29', '14', 'TIM-BARU').allowed).toBe(false);
+    expect(at('sumo-500g', '08:00', '14').allowed).toBe(true);
+
+    // Sumo 3kg: gelombang 1 terbagi dua jendela berbeda (Grup A-B 07:00, Grup C 08:20)
+    const [s3a, s3c] = DEFAULT_CHECKIN_WAVES['sumo-3kg'];
+    expect(s3a.start).toBe('07:00');
+    expect(s3c.start).toBe('08:20');
+    expect(at('sumo-3kg', '07:30', '15', s3a.team_ids[0]).allowed).toBe(true);
+    expect(at('sumo-3kg', '07:30', '15', s3c.team_ids[0]).allowed).toBe(false);
+
+    // Line Follower memakai "Blok"; setiap tim hanya ada di satu gelombang
+    expect(DEFAULT_CHECKIN_WAVES['line-follower'].map((w) => w.label)).toEqual(['Blok 1', 'Blok 2', 'Blok 3', 'Blok 4']);
+    for (const [cat, waves] of Object.entries(DEFAULT_CHECKIN_WAVES)) {
+      const ids = waves.flatMap((w) => w.team_ids);
+      expect(new Set(ids).size, cat).toBe(ids.length);
+      for (const w of waves) expect(w.start < w.end, `${cat} ${w.label}`).toBe(true);
+    }
+
+    // Sakelar global & kunci kategori tetap mengalahkan gelombang
+    expect(
+      evaluateCheckInWindow('sumo-500g', { ...cfg, enforce_schedule: false }, Date.parse('2026-12-01T00:00:00+07:00'), w2team).allowed
+    ).toBe(true);
+  });
+
+  it('keeps waves for schedules saved before waves existed, but respects admin date/lock edits', () => {
+    // Bentuk lama yang tersimpan di database (tanpa "waves", jam masih satu jendela)
+    const stored = JSON.stringify({
+      enforce_schedule: true,
+      categories: {
+        'sumo-500g': { date: '2026-12-14', start: '08:00', end: '10:16', location: 'Atrium 2', enabled: true },
+        soccer: { date: '2026-12-16', start: '07:00', end: '09:00', location: 'Atrium 1', enabled: false },
+      },
+    });
+    const cfg = normalizeCheckInSchedules(stored);
+    expect(cfg.categories['sumo-500g'].waves).toHaveLength(7);
+    expect(cfg.categories['sumo-500g'].location).toBe('Atrium 2');
+    expect(cfg.categories['sumo-500g'].end).toBe('14:28'); // rentang cadangan ikut gelombang, bukan 10:16
+    expect(cfg.categories.soccer.enabled).toBe(false);
+
+    const w2 = DEFAULT_CHECKIN_WAVES['sumo-500g'][1].team_ids[0];
+    expect(evaluateCheckInWindow('sumo-500g', cfg, Date.parse('2026-12-14T11:10:00+07:00'), w2).allowed).toBe(true);
+    expect(evaluateCheckInWindow('soccer', cfg, Date.parse('2026-12-01T00:00:00+07:00'), 'x').allowed).toBe(true);
+
+    // Jadwal yang sudah disimpan dengan gelombang (hasil edit panitia) dipakai apa adanya
+    const edited = normalizeCheckInSchedules(
+      JSON.stringify({
+        categories: {
+          'sumo-500g': {
+            date: '2026-12-14', start: '09:00', end: '09:30', location: 'Atrium 1', enabled: true,
+            waves: [{ label: 'Khusus', start: '09:00', end: '09:30', team_ids: ['A'] }],
+          },
+          'line-follower': { date: '2026-12-17', start: '07:00', end: '08:50', location: 'Atrium 1', enabled: true, waves: [] },
+        },
+      })
+    );
+    expect(edited.categories['sumo-500g'].waves).toEqual([{ label: 'Khusus', start: '09:00', end: '09:30', team_ids: ['A'] }]);
+    expect(edited.categories['line-follower'].waves).toBeUndefined();
   });
 });

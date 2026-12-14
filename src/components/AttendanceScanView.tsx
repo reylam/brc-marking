@@ -67,7 +67,7 @@ export const AttendanceScanView: React.FC<AttendanceScanViewProps> = ({
     return () => window.clearInterval(id);
   }, []);
 
-  const windowStatus = evaluateCheckInWindow(category.id, scheduleConfig, nowMs);
+  const windowStatus = evaluateCheckInWindow(category.id, scheduleConfig, nowMs, team.id);
   const scanAllowed = windowStatus.allowed;
 
   const scannerRef = useRef<Html5Qrcode | null>(null);
@@ -297,6 +297,11 @@ export const AttendanceScanView: React.FC<AttendanceScanViewProps> = ({
                   <CalendarClock className="h-3.5 w-3.5" />
                   {formatSlotDateId(windowStatus.slot.date)}
                 </span>
+                {windowStatus.waveLabel && (
+                  <span className="rounded-full bg-[#0B1F33] px-2 py-0.5 text-[11px] font-semibold text-white">
+                    {windowStatus.waveLabel}
+                  </span>
+                )}
                 <span className="font-mono font-semibold text-neutral-900">
                   {windowStatus.slot.start} – {windowStatus.slot.end} WIB
                 </span>

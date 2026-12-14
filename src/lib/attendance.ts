@@ -1,4 +1,5 @@
-import type { CategoryCheckInSlot, CheckInScheduleConfig, Team } from '../types';
+import type { CategoryCheckInSlot, CheckInScheduleConfig, CheckInWave, Team } from '../types';
+import { DEFAULT_CHECKIN_WAVES } from './checkinWaves';
 
 export const VENUE_QR_PREFIX = 'BRC2026:VENUE:';
 const TOKEN_PATTERN = /^[A-Z0-9][A-Z0-9_-]{5,63}$/;
@@ -8,16 +9,31 @@ const TOKEN_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
  * Jadwal registrasi ulang resmi per kategori berdasarkan Jadwal .xlsx (Main Timeline & sheet kategori).
  * Panitia dapat menyesuaikan jam/tanggal atau menonaktifkan pembatasan di tab Kehadiran & QR.
  */
+/** Rentang keseluruhan (awal paling pagi s.d. akhir paling malam) dari daftar gelombang. */
+export function waveEnvelope(waves: CheckInWave[]): { start: string; end: string } | null {
+  if (!waves.length) return null;
+  return {
+    start: waves.reduce((m, w) => (w.start < m ? w.start : m), waves[0].start),
+    end: waves.reduce((m, w) => (w.end > m ? w.end : m), waves[0].end),
+  };
+}
+
+function withWaves(catId: string, slot: CategoryCheckInSlot): CategoryCheckInSlot {
+  const waves = DEFAULT_CHECKIN_WAVES[catId];
+  const env = waves ? waveEnvelope(waves) : null;
+  return waves && env ? { ...slot, ...env, waves } : slot;
+}
+
 export const DEFAULT_CHECKIN_SCHEDULES: CheckInScheduleConfig = {
   enforce_schedule: true,
   categories: {
-    'sumo-500g': { date: '2026-12-14', start: '08:00', end: '10:16', location: 'Atrium 1', enabled: true },
+    'sumo-500g': withWaves('sumo-500g', { date: '2026-12-14', start: '08:00', end: '10:16', location: 'Atrium 1', enabled: true }),
     'ci-sd': { date: '2026-12-14', start: '07:00', end: '09:30', location: 'Atrium 1', enabled: true },
-    'sumo-3kg': { date: '2026-12-15', start: '07:00', end: '09:00', location: 'Atrium 1', enabled: true },
+    'sumo-3kg': withWaves('sumo-3kg', { date: '2026-12-15', start: '07:00', end: '09:00', location: 'Atrium 1', enabled: true }),
     'ci-smp': { date: '2026-12-15', start: '07:00', end: '09:30', location: 'Atrium 1', enabled: true },
-    soccer: { date: '2026-12-16', start: '07:00', end: '09:00', location: 'Atrium 1', enabled: true },
+    soccer: withWaves('soccer', { date: '2026-12-16', start: '07:00', end: '09:00', location: 'Atrium 1', enabled: true }),
     'ci-sma': { date: '2026-12-16', start: '07:00', end: '09:30', location: 'Atrium 1', enabled: true },
-    'line-follower': { date: '2026-12-17', start: '07:00', end: '08:50', location: 'Atrium 1', enabled: true },
+    'line-follower': withWaves('line-follower', { date: '2026-12-17', start: '07:00', end: '08:50', location: 'Atrium 1', enabled: true }),
     aiot: { date: '2026-12-17', start: '07:00', end: '09:30', location: 'Atrium 1', enabled: true },
   },
 };
@@ -34,13 +50,23 @@ export function normalizeCheckInSchedules(raw?: string | null): CheckInScheduleC
     if (parsed.categories && typeof parsed.categories === 'object') {
       for (const [catId, slot] of Object.entries(parsed.categories)) {
         if (slot && typeof slot.date === 'string' && typeof slot.start === 'string' && typeof slot.end === 'string') {
-          mergedCats[catId] = {
+          const merged: CategoryCheckInSlot = {
             date: slot.date,
             start: slot.start,
             end: slot.end,
             location: typeof slot.location === 'string' ? slot.location : 'Atrium 1',
             enabled: slot.enabled !== false,
           };
+          if ('waves' in slot) {
+            // Jadwal yang sudah memuat gelombang (disimpan panitia): pakai apa adanya.
+            const waves = sanitizeWaves(slot.waves);
+            if (waves.length) merged.waves = waves;
+          } else if (DEFAULT_CHECKIN_WAVES[catId]) {
+            // Jadwal lama tanpa gelombang: warisi gelombang resmi dari Bracket Data; tanggal/lokasi/kunci tetap milik panitia.
+            const waves = DEFAULT_CHECKIN_WAVES[catId];
+            Object.assign(merged, waveEnvelope(waves), { waves });
+          }
+          mergedCats[catId] = merged;
         }
       }
     }
@@ -53,8 +79,27 @@ export function normalizeCheckInSchedules(raw?: string | null): CheckInScheduleC
   }
 }
 
+function sanitizeWaves(raw: unknown): CheckInWave[] {
+  if (!Array.isArray(raw)) return [];
+  const timeOk = (v: unknown): v is string => typeof v === 'string' && /^\d{2}:\d{2}$/.test(v);
+  return raw
+    .filter((w): w is CheckInWave => !!w && timeOk(w.start) && timeOk(w.end) && Array.isArray(w.team_ids))
+    .map((w) => ({
+      label: typeof w.label === 'string' && w.label.trim() ? w.label : 'Gelombang',
+      start: w.start,
+      end: w.end,
+      team_ids: w.team_ids.filter((id): id is string => typeof id === 'string'),
+    }));
+}
+
 export type CheckInWindowStatus =
-  | { allowed: true; status: 'open' | 'unrestricted'; slot: CategoryCheckInSlot | null; closesAtMs: number | null }
+  | {
+      allowed: true;
+      status: 'open' | 'unrestricted';
+      slot: CategoryCheckInSlot | null;
+      closesAtMs: number | null;
+      waveLabel: string | null;
+    }
   | {
       allowed: false;
       status: 'before' | 'after';
@@ -62,6 +107,7 @@ export type CheckInWindowStatus =
       opensAtMs: number;
       closesAtMs: number;
       message: string;
+      waveLabel: string | null;
     };
 
 export function formatSlotDateId(dateYmd: string): string {
@@ -84,18 +130,24 @@ export function formatCountdownDuration(msRemaining: number): string {
 export function evaluateCheckInWindow(
   categoryId: string,
   config: CheckInScheduleConfig | undefined,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  teamId?: string
 ): CheckInWindowStatus {
   const cfg = config || DEFAULT_CHECKIN_SCHEDULES;
-  const slot = cfg.categories[categoryId] || null;
-  if (!cfg.enforce_schedule || !slot || !slot.enabled) {
-    return { allowed: true, status: 'unrestricted', slot, closesAtMs: null };
+  const baseSlot = cfg.categories[categoryId] || null;
+  if (!cfg.enforce_schedule || !baseSlot || !baseSlot.enabled) {
+    return { allowed: true, status: 'unrestricted', slot: baseSlot, closesAtMs: null, waveLabel: null };
   }
+
+  // Tim yang tercantum di sebuah gelombang memakai jam gelombangnya; selain itu rentang kategori.
+  const wave = teamId ? baseSlot.waves?.find((w) => w.team_ids.includes(teamId)) : undefined;
+  const slot: CategoryCheckInSlot = wave ? { ...baseSlot, start: wave.start, end: wave.end } : baseSlot;
+  const waveLabel = wave ? wave.label : null;
 
   const opensAtMs = Date.parse(`${slot.date}T${slot.start}:00+07:00`);
   const closesAtMs = Date.parse(`${slot.date}T${slot.end}:00+07:00`);
   if (Number.isNaN(opensAtMs) || Number.isNaN(closesAtMs) || closesAtMs <= opensAtMs) {
-    return { allowed: true, status: 'unrestricted', slot, closesAtMs: null };
+    return { allowed: true, status: 'unrestricted', slot, closesAtMs: null, waveLabel };
   }
 
   const dateLabel = formatSlotDateId(slot.date);
@@ -106,7 +158,8 @@ export function evaluateCheckInWindow(
       slot,
       opensAtMs,
       closesAtMs,
-      message: `Registrasi ulang kategori ini belum dibuka. Scan hanya dapat dilakukan pada ${dateLabel} pukul ${slot.start}–${slot.end} WIB.`,
+      message: `Registrasi ulang ${waveLabel ? `untuk ${waveLabel}` : 'kategori ini'} belum dibuka. Scan hanya dapat dilakukan pada ${dateLabel} pukul ${slot.start}–${slot.end} WIB.`,
+      waveLabel,
     };
   }
   if (nowMs > closesAtMs) {
@@ -116,10 +169,11 @@ export function evaluateCheckInWindow(
       slot,
       opensAtMs,
       closesAtMs,
-      message: `Waktu registrasi ulang kategori ini (${dateLabel}, ${slot.start}–${slot.end} WIB) telah berakhir. Silakan hubungi panitia di meja registrasi untuk bantuan check-in manual.`,
+      message: `Waktu registrasi ulang ${waveLabel ? waveLabel : 'kategori ini'} (${dateLabel}, ${slot.start}–${slot.end} WIB) telah berakhir. Silakan hubungi panitia di meja registrasi untuk bantuan check-in manual.`,
+      waveLabel,
     };
   }
-  return { allowed: true, status: 'open', slot, closesAtMs };
+  return { allowed: true, status: 'open', slot, closesAtMs, waveLabel };
 }
 
 export function buildVenueQrPayload(token: string): string {

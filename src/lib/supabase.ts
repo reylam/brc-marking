@@ -571,7 +571,7 @@ export async function verifyTeamCheckIn(
 ): Promise<CheckInResult> {
   if (categoryId) {
     const liveSchedules = await fetchCheckInSchedules();
-    const win = evaluateCheckInWindow(categoryId, liveSchedules, Date.now());
+    const win = evaluateCheckInWindow(categoryId, liveSchedules, Date.now(), teamId);
     if (!win.allowed) {
       throw new Error(win.message);
     }

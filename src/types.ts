@@ -117,6 +117,18 @@ export interface ArenaResult {
   updated_at?: string;
 }
 
+/** Gelombang check-in: tim tertentu hanya boleh scan pada jam gelombangnya (tanggal mengikuti slot kategori). */
+export interface CheckInWave {
+  /** Nama tampilan, mis. "Gelombang 2 (Grup E, F)" atau "Blok 3" */
+  label: string;
+  /** Jam mulai scan (HH:mm, WIB) */
+  start: string;
+  /** Jam selesai scan (HH:mm, WIB) */
+  end: string;
+  /** id tim yang termasuk gelombang ini */
+  team_ids: string[];
+}
+
 export interface CategoryCheckInSlot {
   /** Tanggal registrasi ulang (YYYY-MM-DD, WIB) */
   date: string;
@@ -128,6 +140,11 @@ export interface CategoryCheckInSlot {
   location: string;
   /** Aktifkan pembatasan jam khusus kategori ini */
   enabled: boolean;
+  /**
+   * Jadwal per gelombang (opsional). Bila ada, tim yang tercantum memakai jam gelombangnya;
+   * tim lain memakai start/end kategori (rentang keseluruhan).
+   */
+  waves?: CheckInWave[];
 }
 
 export interface CheckInScheduleConfig {
