@@ -187,6 +187,16 @@ describe('attendance helpers', () => {
     ).toBe(true);
   });
 
+  it('lets the TEST-01 test team scan at any time, other teams stay restricted', () => {
+    const cfg = DEFAULT_CHECKIN_SCHEDULES;
+    const off = Date.parse('2026-12-01T03:00:00+07:00'); // jauh sebelum jadwal
+    const test = evaluateCheckInWindow('sumo-500g', cfg, off, 'TEST-01');
+    expect(test.allowed).toBe(true);
+    expect(test.status).toBe('unrestricted');
+    expect(evaluateCheckInWindow('sumo-500g', cfg, Date.parse('2026-12-20T03:00:00+07:00'), 'TEST-01').allowed).toBe(true);
+    expect(evaluateCheckInWindow('sumo-500g', cfg, off, DEFAULT_CHECKIN_WAVES['sumo-500g'][0].team_ids[0]).allowed).toBe(false);
+  });
+
   it('keeps waves for schedules saved before waves existed, but respects admin date/lock edits', () => {
     // Bentuk lama yang tersimpan di database (tanpa "waves", jam masih satu jendela)
     const stored = JSON.stringify({

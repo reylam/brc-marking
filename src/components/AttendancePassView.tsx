@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   LogOut,
   Radio,
+  RotateCcw,
   ShieldCheck,
   Users,
 } from 'lucide-react';
@@ -16,6 +17,8 @@ interface AttendancePassViewProps {
   team: Team;
   category: Category;
   onContinue: () => void;
+  /** Hanya diberikan untuk tim uji TEST-01: batalkan verifikasi agar scan bisa diuji ulang. */
+  onResetCheckIn?: () => Promise<void> | void;
   onLogout: () => void;
 }
 
@@ -23,8 +26,10 @@ export const AttendancePassView: React.FC<AttendancePassViewProps> = ({
   team,
   category,
   onContinue,
+  onResetCheckIn,
   onLogout,
 }) => {
+  const [resetting, setResetting] = useState(false);
   const [now, setNow] = useState<Date>(() => new Date());
 
   useEffect(() => {
@@ -191,6 +196,29 @@ export const AttendancePassView: React.FC<AttendancePassViewProps> = ({
                 <span>Lanjut ke Dashboard Portal Peserta</span>
                 <ArrowRight className="h-4 w-4" />
               </button>
+              {onResetCheckIn && (
+                <div className="rounded-xl border border-dashed border-amber-400 bg-amber-50 p-3">
+                  <p className="mb-2 text-[11px] font-medium text-amber-800">
+                    Mode uji (TEST-01): batalkan verifikasi untuk menguji scan QR venue yang baru.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={resetting}
+                    onClick={async () => {
+                      setResetting(true);
+                      try {
+                        await onResetCheckIn();
+                      } finally {
+                        setResetting(false);
+                      }
+                    }}
+                    className="flex w-full items-center justify-center gap-2 rounded-lg border border-amber-500 bg-white px-4 py-2.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100 disabled:opacity-60"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    {resetting ? 'Membatalkan...' : 'Batalkan Verifikasi (Unverify)'}
+                  </button>
+                </div>
+              )}
               <p className="text-center text-[11px] text-neutral-500">
                 Tunjukkan layar ini kepada panitia di meja registrasi / gate. Anda dapat membuka
                 kembali tiket ini kapan saja dari Dashboard.

@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import {
   evaluateCheckInWindow,
   extractAttendanceFromNotes,
+  isTestTeam,
   generateTokenSalt,
   hashVenueToken,
   normalizeCheckInSchedules,
@@ -777,6 +778,47 @@ export async function rotateAdminVenueToken(
     created_at: res.created_at,
     storageMode: 'rpc',
   };
+}
+
+/**
+ * Batalkan verifikasi kehadiran tim uji TEST-01 agar scan QR venue bisa diuji ulang.
+ * Ditolak untuk tim lain, baik di klien maupun di fungsi database.
+ */
+export async function resetTestTeamCheckIn(
+  teamId: string
+): Promise<{ team_id: string; is_present: boolean; checked_in_at: string | null }> {
+  const { data: row, error: readErr } = await supabase
+    .from('teams')
+    .select('team_code, team_name')
+    .eq('id', teamId)
+    .single();
+  if (readErr || !row) throw new Error('Data tim tidak ditemukan di sistem.');
+  if (!isTestTeam({ team_code: row.team_code as string })) {
+    throw new Error('Pembatalan verifikasi hanya tersedia untuk tim uji TEST-01.');
+  }
+
+  const { data, error } = await supabase.rpc('reset_test_team_checkin', { p_team_id: teamId });
+  let result: { team_id: string; is_present: boolean; checked_in_at: string | null };
+  if (error) {
+    if (!isMissingRpcError(error)) throw new Error(error.message);
+    // Tanpa migrasi SQL: status kehadiran disimpan di committee_notes.
+    const saved = await saveAttendanceInNotes(teamId, false);
+    void writeAuditLog({
+      actor_name: `${row.team_code} - ${row.team_name}`,
+      actor_role: 'participant',
+      action: 'RESET_KEHADIRAN',
+      entity: 'team',
+      entity_id: teamId,
+      details: 'Pembatalan verifikasi kehadiran tim uji (TEST-01)',
+    });
+    result = { team_id: teamId, is_present: saved.is_present, checked_in_at: saved.checked_in_at };
+  } else {
+    const res = data as { ok: boolean; message?: string } | null;
+    if (!res?.ok) throw new Error(res?.message || 'Gagal membatalkan verifikasi kehadiran.');
+    result = { team_id: teamId, is_present: false, checked_in_at: null };
+  }
+  void broadcastAttendanceChange(result);
+  return result;
 }
 
 export async function setAdminTeamAttendance(

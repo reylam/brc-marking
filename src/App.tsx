@@ -8,7 +8,7 @@ import { LoginView } from './components/LoginView';
 import { ParticipantPortal } from './components/ParticipantPortal';
 import { PublicDirectoryView } from './components/PublicDirectoryView';
 import { PublicLeaderboardView } from './components/PublicLeaderboardView';
-import { isTeamPresent } from './lib/attendance';
+import { isTeamPresent, isTestTeam } from './lib/attendance';
 import {
   fetchAllTeamsAttendance,
   fetchCheckInSchedules,
@@ -16,6 +16,7 @@ import {
   loadPortalData,
   reassignTeamGroup,
   saveArenaResult,
+  resetTestTeamCheckIn,
   saveCheckInSchedules,
   saveOnlineScore,
   savePortalSetting,
@@ -262,6 +263,25 @@ export default function App() {
         ? 'Kehadiran tim Anda sudah tercatat sebelumnya.'
         : 'Kehadiran berhasil diverifikasi. Tunjukkan Check-In Pass ke panitia.'
     );
+  };
+
+  const handleTestResetCheckIn = async (teamId: string) => {
+    try {
+      const updated = await resetTestTeamCheckIn(teamId);
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              teams: prev.teams.map((t) =>
+                t.id === teamId ? { ...t, is_present: updated.is_present, checked_in_at: updated.checked_in_at } : t
+              ),
+            }
+          : prev
+      );
+      notify('ok', 'Verifikasi dibatalkan. Silakan scan QR venue lagi untuk menguji.');
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Gagal membatalkan verifikasi kehadiran.');
+    }
   };
 
   const handleAdminSetAttendance = async (teamId: string, isPresent: boolean) => {
@@ -687,6 +707,7 @@ export default function App() {
               team={team}
               category={cat}
               onContinue={() => setParticipantView('dashboard')}
+              onResetCheckIn={isTestTeam(team) ? () => handleTestResetCheckIn(team.id) : undefined}
               onLogout={handleLogout}
             />
           ) : (

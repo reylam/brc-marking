@@ -135,6 +135,10 @@ export function evaluateCheckInWindow(
 ): CheckInWindowStatus {
   const cfg = config || DEFAULT_CHECKIN_SCHEDULES;
   const baseSlot = cfg.categories[categoryId] || null;
+  // Tim uji TEST-01 boleh scan kapan saja (untuk menguji registrasi ulang setiap QR venue diganti).
+  if (teamId === TEST_TEAM_CODE) {
+    return { allowed: true, status: 'unrestricted', slot: baseSlot, closesAtMs: null, waveLabel: null };
+  }
   if (!cfg.enforce_schedule || !baseSlot || !baseSlot.enabled) {
     return { allowed: true, status: 'unrestricted', slot: baseSlot, closesAtMs: null, waveLabel: null };
   }
@@ -223,6 +227,13 @@ export function extractAttendanceFromNotes(notes?: string | null): {
 export type ParsedQrResult =
   | { ok: true; token: string }
   | { ok: false; error: string };
+
+/** Tim uji internal panitia: satu-satunya tim yang boleh membatalkan verifikasi kehadirannya sendiri. */
+export const TEST_TEAM_CODE = 'TEST-01';
+
+export function isTestTeam(team: Pick<Team, 'team_code'>): boolean {
+  return team.team_code === TEST_TEAM_CODE;
+}
 
 export function isTeamPresent(team: Pick<Team, 'is_present' | 'checked_in_at'>): boolean {
   return Boolean(team.is_present || team.checked_in_at);

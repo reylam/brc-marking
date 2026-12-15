@@ -22,6 +22,7 @@ import {
 import logoImg from '../assets/logo.jpg';
 import {
   evaluateCheckInWindow,
+  isTestTeam,
   formatCountdownDuration,
   formatSlotDateId,
   formatWibTime,
@@ -69,6 +70,7 @@ export const AttendanceScanView: React.FC<AttendanceScanViewProps> = ({
 
   const windowStatus = evaluateCheckInWindow(category.id, scheduleConfig, nowMs, team.id);
   const scanAllowed = windowStatus.allowed;
+  const testMode = isTestTeam(team);
 
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const busyRef = useRef(false);
@@ -273,6 +275,11 @@ export const AttendanceScanView: React.FC<AttendanceScanViewProps> = ({
               <h1 className="mt-2 text-lg font-semibold tracking-tight text-neutral-900">
                 {team.team_name}
               </h1>
+              {testMode && (
+                <p className="mt-1.5 inline-flex rounded-md border border-dashed border-amber-400 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800">
+                  Mode uji TEST-01: scan tidak dibatasi jam. Setelah berhasil, verifikasi bisa dibatalkan dari Check-In Pass.
+                </p>
+              )}
               <p className="text-xs text-neutral-500">
                 Ketua Tim: <span className="font-medium text-neutral-700">{team.leader_name || '-'}</span>
                 {team.institution ? ` · ${team.institution}` : ''}
