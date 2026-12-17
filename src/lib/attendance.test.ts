@@ -197,6 +197,21 @@ describe('attendance helpers', () => {
     expect(evaluateCheckInWindow('sumo-500g', cfg, off, DEFAULT_CHECKIN_WAVES['sumo-500g'][0].team_ids[0]).allowed).toBe(false);
   });
 
+  it('opens Line Follower all day on 17 Dec 2026 only', () => {
+    const cfg = DEFAULT_CHECKIN_SCHEDULES;
+    const team = DEFAULT_CHECKIN_WAVES['line-follower'][0].team_ids[0];
+    const at = (iso: string, cat = 'line-follower', id = team) =>
+      evaluateCheckInWindow(cat, cfg, Date.parse(iso), id).allowed;
+    expect(at('2026-12-17T00:00:00+07:00')).toBe(true);
+    expect(at('2026-12-17T13:02:00+07:00')).toBe(true);
+    expect(at('2026-12-17T23:59:59+07:00')).toBe(true);
+    // sebelum dan sesudah hari itu kembali mengikuti jadwal
+    expect(at('2026-12-16T23:59:59+07:00')).toBe(false);
+    expect(at('2026-12-18T00:00:00+07:00')).toBe(false);
+    // kategori lain tidak ikut terbuka
+    expect(at('2026-12-17T13:02:00+07:00', 'soccer', DEFAULT_CHECKIN_WAVES.soccer[0].team_ids[0])).toBe(false);
+  });
+
   it('keeps waves for schedules saved before waves existed, but respects admin date/lock edits', () => {
     // Bentuk lama yang tersimpan di database (tanpa "waves", jam masih satu jendela)
     const stored = JSON.stringify({

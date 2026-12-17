@@ -127,6 +127,18 @@ export function formatCountdownDuration(msRemaining: number): string {
   return `${pad(hours)}:${pad(mins)}:${pad(secs)}`;
 }
 
+/**
+ * Pengecualian sehari: kategori yang boleh check-in sepanjang hari (WIB) pada tanggal tertentu,
+ * mengabaikan jam gelombang. Berakhir sendiri begitu tanggalnya lewat.
+ */
+const OPEN_ALL_DAY: Record<string, string[]> = {
+  'line-follower': ['2026-12-17'],
+};
+
+function wibDateYmd(ms: number): string {
+  return new Date(ms + 7 * 3600_000).toISOString().slice(0, 10);
+}
+
 export function evaluateCheckInWindow(
   categoryId: string,
   config: CheckInScheduleConfig | undefined,
@@ -141,6 +153,17 @@ export function evaluateCheckInWindow(
   }
   if (!cfg.enforce_schedule || !baseSlot || !baseSlot.enabled) {
     return { allowed: true, status: 'unrestricted', slot: baseSlot, closesAtMs: null, waveLabel: null };
+  }
+
+  const today = wibDateYmd(nowMs);
+  if (OPEN_ALL_DAY[categoryId]?.includes(today)) {
+    return {
+      allowed: true,
+      status: 'open',
+      slot: { ...baseSlot, date: today, start: '00:00', end: '23:59' },
+      closesAtMs: Date.parse(`${today}T23:59:59+07:00`),
+      waveLabel: null,
+    };
   }
 
   // Tim yang tercantum di sebuah gelombang memakai jam gelombangnya; selain itu rentang kategori.
